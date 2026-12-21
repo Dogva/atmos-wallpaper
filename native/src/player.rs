@@ -141,7 +141,7 @@ pub fn set_normal_startup(enabled: bool) -> Result<()> {
     ensure!(result == 1, "Could not update the Windows Startup folder");
     Ok(())
 }
-pub fn restore_at_sign_in() -> bool {
+pub fn restore_saved(at_sign_in: bool) -> bool {
     // With nothing assigned, show the library so the user can choose a wallpaper.
     if !Session::load().active() {
         return false;
@@ -150,11 +150,14 @@ pub fn restore_at_sign_in() -> bool {
     // desktop is absent. The player keeps retrying if the host starts late.
     use windows_sys::{core::w, Win32::UI::WindowsAndMessaging::FindWindowW};
     let deadline = Instant::now() + Duration::from_secs(15);
-    while unsafe { FindWindowW(w!("Progman"), null()) }.is_null() && Instant::now() < deadline {
+    while at_sign_in
+        && unsafe { FindWindowW(w!("Progman"), null()) }.is_null()
+        && Instant::now() < deadline
+    {
         thread::sleep(Duration::from_millis(100));
     }
     let restored = control("restore", "", None).is_ok();
-    restored && settings()["start_in_tray"].as_bool().unwrap_or(true)
+    at_sign_in && restored && settings()["start_in_tray"].as_bool().unwrap_or(true)
 }
 fn monitors() -> Vec<Display> {
     let mut buf: [RawDisplay; 32] = unsafe { std::mem::zeroed() };
@@ -214,6 +217,22 @@ impl Drop for Surface {
     }
 }
 impl Surface {
+    fn matches(&self, screen: &Display) -> bool {
+        // Adding a screen to the left or above can shift Explorer's origin,
+        // moving a child window even when this monitor's rectangle is unchanged.
+        let r = screen.rect;
+        let mut actual = r;
+        unsafe {
+            self.screen.dimensions() == screen.dimensions()
+                && alive(self.hwnd) != 0
+                && windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(
+                    self.hwnd,
+                    &mut actual,
+                ) != 0
+                && (actual.left, actual.top, actual.right, actual.bottom)
+                    == (r.left, r.top, r.right, r.bottom)
+        }
+    }
     fn new(screen: Display, framing: Framing) -> Result<Self> {
         unsafe {
             let off = wglGetCurrentDC();
@@ -329,61 +348,33 @@ impl Output {
 #[derive(Default)]
 struct Player {
     outputs: HashMap<String, Output>,
-    pending: HashMap<String, (String, bool)>,
+    session: Session,
     screens: Vec<Display>,
-    default: Option<String>,
     prefs: V,
 }
 impl Player {
-    fn save_session(&self) -> Result<()> {
-        let mut displays = self.pending.clone();
-        displays.extend(
-            self.outputs
-                .iter()
-                .filter(|(_, o)| o.surface.screen.identity.is_some())
-                .map(|(key, o)| (key.clone(), (o.key.clone(), o.paused))),
-        );
-        Session {
-            default: self.default.clone(),
-            displays,
-        }
-        .save()
-    }
     fn sync(&mut self) {
         self.screens = monitors();
-        self.outputs.retain(|k, o| {
-            if let Some(d) = self.screens.iter().find(|d| d.output_key() == *k) {
-                let r = o.surface.screen.rect;
-                if d.rect.left == r.left
-                    && d.rect.top == r.top
-                    && d.dimensions() == o.surface.screen.dimensions()
-                    && unsafe { alive(o.surface.hwnd) != 0 }
-                {
-                    return true;
-                }
+        self.outputs.retain(|key, output| {
+            let Some(screen) = self.screens.iter().find(|d| d.output_key() == *key) else {
+                return false;
+            };
+            let surface = &mut output.surface;
+            if !surface.matches(screen) {
+                return false;
             }
-            if o.surface.screen.identity.is_some() {
-                self.pending.insert(k.clone(), (o.key.clone(), o.paused));
-            }
-            false
+            surface.screen = *screen;
+            true
         });
-        for d in &self.screens {
-            let k = d.output_key();
-            if self.outputs.contains_key(&k) {
+        for screen in &self.screens {
+            let key = screen.output_key();
+            if self.outputs.contains_key(&key) {
                 continue;
             }
-            if let Some((key, paused)) = self
-                .pending
-                .get(&k)
-                .cloned()
-                .or_else(|| self.default.clone().map(|k| (k, false)))
-            {
-                if !key.is_empty() {
-                    if let Ok(mut o) = Output::new(*d, &key, &self.prefs) {
-                        o.paused = paused;
-                        self.outputs.insert(k.clone(), o);
-                        self.pending.remove(&k);
-                    }
+            if let Some((scene, paused)) = self.session.assignment(&key) {
+                if let Ok(mut output) = Output::new(*screen, scene, &self.prefs) {
+                    output.paused = paused;
+                    self.outputs.insert(key, output);
                 }
             }
         }
@@ -415,7 +406,13 @@ impl Player {
             }
             rows.push(r)
         }
-        json!({"state":state,"id":if ids.iter().all(|v|*v==ids[0]){ids.first()}else{None},"monitors":rows,"fps":self.fps()})
+        json!({
+            "state": state,
+            "id": if ids.iter().all(|v| *v == ids[0]) { ids.first() } else { None },
+            "monitors": rows,
+            "fps": self.fps(),
+            "all_monitors": self.session.default.is_some(),
+        })
     }
     fn fps(&self) -> u64 {
         self.prefs["fps"].as_u64().unwrap_or(24).clamp(1, 60)
@@ -428,13 +425,13 @@ impl Player {
             cmd[2].is_null() && cmd[3].is_null() || cmd[2] == 0 && selected.is_some(),
             "Please use the matching version of Studio or the CLI to select a monitor."
         );
-        if selected.is_some() || action == "apply" {
+        if selected.is_some() || matches!(action, "apply" | "limit_to_saved") {
             self.sync();
         }
         let targets = self
             .screens
             .iter()
-            .filter(|d| selected.is_none_or(|key| d.identity.is_some_and(|id| id.key() == key)))
+            .filter(|d| monitor::matches_target(selected, d.primary != 0, d.identity))
             .copied()
             .collect::<Vec<_>>();
         ensure!(
@@ -446,13 +443,15 @@ impl Player {
             "No connected monitors"
         );
         match action {
-            "restore" => {
-                if self.outputs.is_empty() && self.pending.is_empty() {
-                    let saved = Session::load();
-                    self.default = saved.default;
-                    self.pending = saved.displays;
-                    self.sync();
-                }
+            "restore" => self.sync(),
+            "limit_to_saved" => {
+                self.session.limit_to_saved(
+                    self.screens
+                        .iter()
+                        .filter_map(|d| d.identity.map(Identity::key)),
+                );
+                self.outputs
+                    .retain(|_, o| o.surface.screen.identity.is_some());
             }
             "apply" => {
                 let mut staged = vec![];
@@ -460,21 +459,12 @@ impl Player {
                     staged.push((d.output_key(), Output::new(d, key, &self.prefs)?))
                 }
                 if selected.is_none() {
-                    self.default = Some(key.to_string());
-                    self.pending.clear()
-                } else if self.outputs.is_empty()
-                    && self.pending.is_empty()
-                    && self.default.is_none()
-                {
-                    // Applying to the laptop after a manual restart at work
-                    // must not erase assignments for disconnected home displays.
-                    self.pending = Session::load().displays;
-                    for d in &self.screens {
-                        self.pending.remove(&d.output_key());
-                    }
+                    self.session.set_all(Some(key));
                 }
                 for (k, o) in staged {
-                    self.pending.remove(&k);
+                    if o.surface.screen.identity.is_some() {
+                        self.session.set_screen(&k, Some(key));
+                    }
                     self.outputs.insert(k, o);
                 }
             }
@@ -497,24 +487,26 @@ impl Player {
                 }
             }
             "stop" => {
-                for d in targets {
-                    self.outputs.remove(&d.output_key());
-                    if d.identity.is_some() {
-                        self.pending.insert(d.output_key(), (String::new(), false));
+                if selected.is_none() {
+                    self.session.set_all(None);
+                    self.outputs.clear();
+                } else {
+                    for d in targets {
+                        let k = d.output_key();
+                        self.session.set_screen(&k, None);
+                        self.outputs.remove(&k);
                     }
-                }
-                if selected.is_none()
-                    || (self.outputs.is_empty()
-                        && self.pending.values().all(|(id, _)| id.is_empty()))
-                {
-                    self.default = None;
-                    self.pending.clear()
                 }
             }
             "pause" | "resume" => {
+                let paused = action == "pause";
                 for d in targets {
-                    if let Some(o) = self.outputs.get_mut(&d.output_key()) {
-                        o.paused = action == "pause";
+                    let k = d.output_key();
+                    if d.identity.is_some() {
+                        self.session.set_paused(&k, paused);
+                    }
+                    if let Some(o) = self.outputs.get_mut(&k) {
+                        o.paused = paused;
                         o.due = Instant::now()
                     }
                 }
@@ -540,8 +532,12 @@ impl Player {
             "status" => {}
             _ => bail!("Unknown playback command"),
         }
-        if matches!(action, "apply" | "stop" | "pause" | "resume") {
-            self.save_session()
+        if matches!(
+            action,
+            "apply" | "stop" | "pause" | "resume" | "limit_to_saved"
+        ) {
+            self.session
+                .save()
                 .context("Could not remember wallpaper assignments")?;
         }
         Ok(self.status())
@@ -663,7 +659,10 @@ pub fn control_selected(action: &str, id: &str, selected: Option<&str>) -> Resul
 }
 pub fn serve() -> Result<()> {
     context::init()?;
+    // A first targeted apply after quitting must preserve every other screen,
+    // including attached ones and any exceptions to an all-monitors default.
     let mut player = Player {
+        session: Session::load(),
         prefs: settings(),
         screens: monitors(),
         ..Default::default()
@@ -751,10 +750,7 @@ pub fn serve() -> Result<()> {
                     .command(&q)
                     .unwrap_or_else(|e| json!({"error":format!("{e:#}")}));
                 let _ = reply.send(r);
-                if player.outputs.is_empty()
-                    && player.default.is_none()
-                    && player.pending.values().all(|(key, _)| key.is_empty())
-                {
+                if !player.session.active() {
                     thread::sleep(Duration::from_millis(100));
                     break;
                 }

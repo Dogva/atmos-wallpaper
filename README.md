@@ -9,7 +9,7 @@ A live wallpaper editor and player for Windows and Linux. Animate photos and 3D 
 Open the [latest release](https://github.com/Dogva/atmos-wallpaper/releases/latest) and choose a download under **Assets**.
 
 - **Windows 10 or 11 x64** — Run the MSI and open **Atmos** from the Start menu. For a portable copy, extract the entire Windows ZIP and run `Atmos.exe`. The native Windows preview is unsigned.
-- **Ubuntu 24.04 amd64** — Download the classic edition’s `.deb` and run `sudo apt install ./atmos-wallpaper_0.4.7-1_amd64.deb` from the download folder. Open **Atmos** from Applications. For live wallpaper playback, sign in to **Ubuntu on Xorg**.
+- **Ubuntu 24.04 amd64** — Download the classic edition’s `.deb` and run `sudo apt install ./atmos-wallpaper_0.4.8-1_amd64.deb` from the download folder. Open **Atmos** from Applications. For live wallpaper playback, sign in to **Ubuntu on Xorg**.
 
 Quit any previous player before switching versions. Both editions require OpenGL 3.3 for the included landscapes. Select a wallpaper and click **Apply wallpaper**.
 
@@ -39,9 +39,9 @@ For your own artwork, Studio also offers independent layers such as **Ripples**,
 
 Atmos keeps the original Drift library paths for compatibility.
 
-The [native Windows 0.4.7 preview](native/README.md) includes the Rust player, Studio, CLI and MCP server. See [the quick start](native/START%20HERE.txt) for import, playback and editing. It shares the classic edition’s library and does not execute custom Python layers.
+The [native Windows 0.4.8 preview](native/README.md) includes the Rust player, Studio, CLI and MCP server. See [the quick start](native/START%20HERE.txt) for import, playback and editing. It shares the classic edition’s library and does not execute custom Python layers.
 
-## Classic edition (0.4.7)
+## Classic edition (0.4.8)
 
 Atmos is a local wallpaper editor and player for Windows and Linux. Scenes can contain a live 3D environment, photo, gradient and ordered overlays. One wind field drives procedural clouds, tree movement, particles and flight. A Python layer can run a custom simulation with persistent state.
 
@@ -51,13 +51,17 @@ Extract the whole ZIP into a folder and launch **Atmos.exe**. The runtime is inc
 
 ### Import a prepared wallpaper
 
-Quit the previous version from the tray before upgrading. Check for **Atmos 0.4.7** in Settings. Drop the original GLB file onto **Atmos.exe** or into **Library**, or choose **Import**. Atmos recognizes prepared camera projections and saves them to **My scenes** with their lighting and weather. The preview shows the full composition. Choose **Apply wallpaper** to start playback or **3D effects** to adjust the simulation.
+Quit the previous version from the tray before upgrading. Check for **Atmos 0.4.8** in Settings. Drop the original GLB file onto **Atmos.exe** or into **Library**, or choose **Import**. Atmos recognizes prepared camera projections and saves them to **My scenes** with their lighting and weather. The preview shows the full composition. Choose **Apply wallpaper** to start playback or **3D effects** to adjust the simulation.
 
 Opening the same unchanged file again selects the existing copy. If you edited it, importing the original creates a separate copy. Untouched projections saved by 0.2.0 with generic sky settings recover their original defaults when opened. Files remain local in `%LOCALAPPDATA%\drift`. Ordinary Blender models still open in Studio.
 
-Click **Apply wallpaper**. With multiple displays connected, select a monitor or **All monitors**. **Identify** briefly labels each screen. Repeat with another scene to give each screen its own wallpaper. **Desktop** lets you pause or stop one monitor or all of them. An untouched or stopped display keeps its Windows background.
+### Switching docks and monitors
 
-While a wallpaper is running, closing the window leaves a Atmos icon in the Windows notification area. Click the icon to reopen the editor. Right-click for pause, resume or **Quit Atmos**. Closing releases the editor and prompts for unsaved drafts. Assignments last for the current player session, including while the editor is closed. If upgrading, stop the previous player first.
+**Apply wallpaper** defaults to the current **Primary monitor**. Choose **Identify displays** to label your screens, then select a specific monitor to give it a separate wallpaper. Atmos remembers each scene, manual pause and framing when you reconnect. Changing the primary display does not move a saved wallpaper. If a dock hides the monitor serial, changing ports can require a new assignment. See [Monitor identity](native/README.md#monitor-identity) for details.
+
+**All monitors** replaces individual choices and covers future connections. If you used it before, select **Settings → Desktop → Use saved monitors only** to keep your current and saved screens and leave new monitors alone.
+
+Closing the editor leaves playback running in the Windows notification area. **Quit Atmos** keeps assignments for the next launch. **Stop** clears the selected assignment. Enable **Settings → Start Atmos with Windows** to restore wallpapers at sign-in.
 
  Windows playback targets Explorer on Windows 10 and 11. This unsigned preview was tested under Wine with two simulated Explorer window arrangements. A native Windows desktop test is still pending.
 

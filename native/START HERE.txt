@@ -1,4 +1,4 @@
-Atmos • Rust preview 0.4.7 • Windows x64
+Atmos • Rust preview 0.4.8 • Windows x64
 
 Quit the old Atmos from its tray icon first. If you installed the MSI, open
 Atmos from the Start menu. For the portable ZIP, extract the entire archive
@@ -26,25 +26,29 @@ Installer. Reopen Atmos from Start after the installation finishes. If you
 used a portable ZIP, the installer leaves that folder in place.
 
 Switching docks
-Use Identify displays and apply to each wanted screen individually. All monitors
-also covers newly connected screens. If you used it before, select All monitors
-and Stop to clear those assignments before setting up individual screens.
+The editor opens on Primary monitor. Apply targets the Windows primary display
+at that moment. The wallpaper stays with that screen if the primary changes.
+Use Identify displays to pick other screens individually. Reconnecting a screen
+restores its scene, framing and manual pause state. Stop clears its assignment.
+
+All monitors replaces individual choices and includes future connections.
+If you used it before, choose Settings → Desktop → Use saved monitors only
+to keep current and saved screens without covering new ones.
+
 Atmos matches the monitor serial when available, then the Windows monitor
-interface when no usable serial is reported. Display numbers can change.
+interface when no usable serial is reported. In that case you may need to
+assign the wallpaper again after changing ports. Display numbers can change.
 Two screens reporting identical IDs may be indistinguishable. Atmos skips
 individual assignments when it detects a collision or cannot get an ID.
-After upgrading, reapply your wallpaper and check framing once for monitors
-that now use a serial.
 
 Startup
 Turn on Settings → Start Atmos with Windows to restore wallpapers at sign-in.
 Normal uses the Windows Startup folder. Select Fast to use Task Scheduler at
 sign-in, including on battery. Atmos waits for the Windows desktop to appear.
 If Windows blocks the task, keep Normal selected. Timing depends on Windows.
-Apply your wallpapers once with this version. Atmos remembers the scene and
-manual pause state for each display. Turn off Start in the system tray to
-also open Studio. With no wallpaper assigned, Atmos opens the library.
-Stop clears the selected assignment. Quit Atmos preserves it for next sign-in.
+Turn off Start in the system tray to also open Studio. With no wallpaper
+assigned, Atmos opens the library. Quit Atmos keeps assignments for the next
+time you open Atmos or sign in with startup enabled.
 Startup is off by default. Turn it off before moving or uninstalling the app.
 
 Studio

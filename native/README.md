@@ -1,4 +1,4 @@
-# Atmos 0.4.7 · native Windows preview
+# Atmos 0.4.8 · native Windows preview
 
 See [START HERE](START%20HERE.txt) for setup and Studio controls and [AGENTS.md](AGENTS.md) for automation. Quit any previous player before starting this one. Use **Save as a new copy** to keep the original wallpaper intact. Both editions use the same library. Set `ATMOS_HOME` to a separate directory to isolate experiments.
 
@@ -11,7 +11,9 @@ The camera projection path retains the existing simulation kernels in C and GLSL
 Open **Ember Cape**, **Last Train** or **Far Side** and try **Quick controls**. Studio offers per-effect switches, playback speed and wind settings. Each landscape uses a shader calibrated to its own bundled image. The desktop draws it directly on the GPU. A saved copy retains its switches.
 
 ## Monitor identity
-Choose individual screens to keep a wallpaper off other docks. **All monitors** includes future connections. The CLI resolves the current monitor number to an ID before applying changes. Studio follows the selected ID and shows **Disconnected** when it disappears. A different display with the same number gets no individual assignment.
+Studio starts with **Primary monitor** selected. Each Apply uses the current Windows primary display and remembers its identity. Changing the primary display later leaves the wallpaper on the original screen. To target another screen, use **Identify displays** and select its number. Studio follows the selected ID and shows **Disconnected** when it disappears. A different display with the same number gets no individual assignment.
+
+**All monitors** replaces individual assignments and sets a default for future connections. Choose **Settings → Desktop → Use saved monitors only** to remove that default while keeping saved assignments and currently identified screens. The CLI and MCP still target all monitors when no monitor is specified. For one display, the CLI resolves its current number to an ID before applying changes.
 
 The `identity_source` field in `atmos-cli.exe status` shows `serial` for a hash of EDID manufacturer, product and serial information, or `interface` for a hash of the Windows monitor interface path when a usable serial is absent. The latter can change when switching ports. If two screens report the same identity at different times, they can be indistinguishable. Missing IDs and simultaneous collisions show `unavailable` and disable individual targeting. Raw serials stay out of the library.
 
@@ -25,7 +27,7 @@ In Settings, enable **Start Atmos with Windows** and choose a startup method.
 
 Atmos waits for Explorer at sign-in and retries attaching if the desktop is still loading. Switching methods replaces the previous registration. Disable startup before moving or deleting the app to remove this installation’s registration.
 
-The app remembers applied assignments and manual pauses in `playback.json` under the library folder. **Start in the system tray** is on by default. Turn it off to also open Studio. With no assignments, the library opens. Stop forgets the targeted wallpaper, while quitting from the tray keeps it for the next sign-in.
+The app remembers applied assignments and manual pauses in `playback.json` under the library folder. **Start in the system tray** is on by default. Turn it off to also open Studio. With no assignments, the library opens. Stop forgets the targeted wallpaper. Quitting from the tray keeps it for the next normal launch or startup at sign-in.
 
 The desktop shortcut uses the bundled multi-resolution `assets/atmos.ico` from the same artwork as the running window. Opening Studio updates existing Atmos desktop links targeting this installation. Settings can also create the shortcut.
 
@@ -38,7 +40,7 @@ rustup target add x86_64-pc-windows-gnu
 ./release.sh
 ```
 
-The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.7-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
+The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.8-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
 
 The Linux build of this Rust project supports CLI rendering and tests. Desktop playback and the native editor require Windows. The [GTK edition](../README.md#install-atmos) supports desktop playback on Linux with X11.
 

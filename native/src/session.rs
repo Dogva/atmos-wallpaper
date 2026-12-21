@@ -16,6 +16,46 @@ pub struct Session {
 }
 
 impl Session {
+    // This map is the source of truth even while a monitor has no window.
+    // A disconnect, a renderer failure or a changed layout never edits it.
+    pub fn assignment(&self, screen: &str) -> Option<(&str, bool)> {
+        match self.displays.get(screen) {
+            Some((id, paused)) => (!id.is_empty()).then_some((id.as_str(), *paused)),
+            None => self.default.as_deref().map(|id| (id, false)),
+        }
+    }
+
+    pub fn set_all(&mut self, scene: Option<&str>) {
+        self.default = scene.map(str::to_owned);
+        self.displays.clear();
+    }
+
+    pub fn limit_to_saved(&mut self, connected: impl Iterator<Item = String>) {
+        if let Some(scene) = self.default.take() {
+            for key in connected {
+                self.displays
+                    .entry(key)
+                    .or_insert_with(|| (scene.clone(), false));
+            }
+            self.displays.retain(|_, (id, _)| !id.is_empty());
+        }
+    }
+
+    pub fn set_screen(&mut self, screen: &str, scene: Option<&str>) {
+        if scene.is_none() && self.default.is_none() {
+            self.displays.remove(screen);
+        } else {
+            self.displays
+                .insert(screen.into(), (scene.unwrap_or_default().into(), false));
+        }
+    }
+
+    pub fn set_paused(&mut self, screen: &str, paused: bool) {
+        if let Some((id, _)) = self.assignment(screen) {
+            self.displays.insert(screen.into(), (id.into(), paused));
+        }
+    }
+
     #[cfg(windows)]
     pub fn load() -> Self {
         let mut saved: Self = std::fs::read(home().join("playback.json"))
@@ -54,6 +94,31 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn targeted_changes_keep_default_and_stopped_displays_after_restart() {
+        let mut session = Session::default();
+        session.set_all(Some("last-train"));
+        session.set_screen("laptop", None);
+        session.set_paused("left", true);
+        let mut session: Session =
+            serde_json::from_slice(&serde_json::to_vec(&session).unwrap()).unwrap();
+        session.set_screen("right", Some("far-side"));
+        session.set_paused("laptop", false);
+        assert_eq!(session.assignment("laptop"), None);
+        assert_eq!(session.assignment("left"), Some(("last-train", true)));
+        assert_eq!(session.assignment("right"), Some(("far-side", false)));
+        assert_eq!(session.assignment("new"), Some(("last-train", false)));
+        session.limit_to_saved(["new", "laptop", "left"].map(String::from).into_iter());
+        assert_eq!(session.assignment("laptop"), None);
+        assert_eq!(session.assignment("left"), Some(("last-train", true)));
+        assert_eq!(session.assignment("right"), Some(("far-side", false)));
+        assert_eq!(session.assignment("new"), Some(("last-train", false)));
+        assert_eq!(session.assignment("office"), None);
+        session.set_all(None);
+        assert!(!session.active());
+        assert!(session.displays.is_empty());
+    }
+
     #[test]
     fn restore_independent_screens_pause_and_stop() {
         let original = Session {

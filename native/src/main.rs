@@ -42,7 +42,7 @@ fn main() {
             return;
         }
         let startup = args.as_slice() == ["--startup"];
-        if startup && player::restore_at_sign_in() {
+        if (startup || args.is_empty()) && player::restore_saved(startup) {
             return;
         }
         if startup || args.is_empty() || args.len() == 1 && std::path::Path::new(&args[0]).is_file()

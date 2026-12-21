@@ -2,6 +2,7 @@ use crate::{
     commands::{fields, save_live},
     library::*,
     model::MODES,
+    monitor::{target_status, PRIMARY},
     player::*,
     renderer::Renderer,
     startup::Startup,
@@ -362,7 +363,7 @@ impl Studio {
             note: String::new(),
             until: now,
             err: String::new(),
-            monitor: None,
+            monitor: Some(PRIMARY.into()),
             status: V::Null,
             next_status: now,
             section: 0,
@@ -437,6 +438,15 @@ impl Studio {
         self.thumbs.remove(&self.id);
         self.msg("Saved to your library");
         Ok(())
+    }
+    fn monitor_label(&self) -> String {
+        match self.monitor.as_deref() {
+            None => "All monitors".into(),
+            Some(PRIMARY) => "Primary monitor".into(),
+            Some(key) => target_status(&self.status, Some(key))
+                .map(|m| format!("Monitor {}", m["number"]))
+                .unwrap_or_else(|| "Disconnected".into()),
+        }
     }
     fn playback(&mut self, cmd: &str) {
         if cmd == "apply" && (self.s != self.initial || self.id.is_empty()) {
@@ -514,28 +524,29 @@ impl Studio {
                     self.playback("apply")
                 }
                 let displays = self.status["monitors"].as_array().into_iter().flatten();
-                let text = match self.monitor.as_deref() {
-                    None => "All monitors".to_string(),
-                    Some(key) => displays
-                        .clone()
-                        .find(|m| m["display_key"] == key)
-                        .map(|m| format!("Monitor {}", m["number"]))
-                        .unwrap_or_else(|| "Disconnected".into()),
-                };
                 e::ComboBox::from_id_salt("monitors")
-                    .selected_text(text)
+                    .selected_text(self.monitor_label())
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.monitor, None, "All monitors");
+                        ui.selectable_value(&mut self.monitor, Some(PRIMARY.into()), "Primary monitor")
+                            .on_hover_text("Use the current Windows primary display. The wallpaper stays with that screen.");
+                        ui.selectable_value(&mut self.monitor, None, "All monitors")
+                            .on_hover_text("Apply to every monitor, including future connections. This replaces individual assignments.");
+                        ui.separator();
                         for m in displays {
                             let n = &m["number"];
                             let Some(key) = m["display_key"].as_str() else {
                                 ui.weak(format!("Monitor {n}    No unique ID"));
                                 continue;
                             };
+                            let primary = if m["primary"] == true { "   ·   Primary" } else { "" };
+                            let scene = self.items.iter()
+                                .find(|(id, _)| m["id"] == *id)
+                                .and_then(|(_, s)| s["name"].as_str())
+                                .unwrap_or("No wallpaper");
                             ui.selectable_value(
                                 &mut self.monitor,
                                 Some(key.to_owned()),
-                                format!("Monitor {n}    {} × {}", m["width"], m["height"]),
+                                format!("Monitor {n}    {} × {}{primary}   ·   {scene}", m["width"], m["height"]),
                             );
                         }
                         if ui.button("Identify displays").clicked() {
@@ -1724,7 +1735,27 @@ impl Studio {
             }
         }
         caption(ui, "Desktop");
+        if self.status["all_monitors"] == true {
+            ui.label(
+                Text::new("All monitors is on. New screens get a wallpaper automatically.")
+                    .color(MUTED)
+                    .size(12.),
+            );
+            if ui
+                .button("Use saved monitors only")
+                .on_hover_text(
+                    "Keep saved and currently identified screens. Leave new screens alone.",
+                )
+                .clicked()
+            {
+                match control("limit_to_saved", "", None) {
+                    Ok(status) => self.status = status,
+                    Err(e) => self.msg(format!("{e:#}")),
+                }
+            }
+        }
         ui.horizontal(|ui| {
+            ui.label(self.monitor_label());
             for cmd in ["pause", "resume", "stop"] {
                 if ui.button(title(cmd)).clicked() {
                     self.playback(cmd)
@@ -1938,11 +1969,11 @@ impl eframe::App for Studio {
                                 .size(12.),
                         );
                         ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
-                            let state = self.status["state"]
-                                .as_str()
-                                .unwrap_or("stopped")
+                            let state = target_status(&self.status, self.monitor.as_deref())
+                                .and_then(|m| m["state"].as_str())
+                                .unwrap_or("unavailable")
                                 .to_owned();
-                            if state != "stopped" {
+                            if matches!(state.as_str(), "playing" | "paused" | "hidden") {
                                 for cmd in
                                     ["stop", if state == "paused" { "resume" } else { "pause" }]
                                 {
@@ -1952,7 +1983,7 @@ impl eframe::App for Studio {
                                 }
                             }
                             ui.label(
-                                Text::new(format!("Desktop   ·   {state}"))
+                                Text::new(format!("{}   ·   {state}", self.monitor_label()))
                                     .size(12.)
                                     .color(MUTED),
                             );

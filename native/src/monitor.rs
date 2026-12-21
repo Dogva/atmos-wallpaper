@@ -1,6 +1,35 @@
 // Only the digest is exposed in status or written to the local library.
 use sha2::{Digest, Sha256};
 
+// A named target can never collide with the hexadecimal display keys.
+pub const PRIMARY: &str = "primary";
+
+pub fn matches_target(selected: Option<&str>, primary: bool, identity: Option<Identity>) -> bool {
+    match selected {
+        None => true,
+        Some(PRIMARY) => primary && identity.is_some(),
+        Some(key) => identity.is_some_and(|id| id.key() == key),
+    }
+}
+
+// Only "All monitors" uses the aggregate state. A playing secondary screen
+// must not hide the Resume button on a paused primary screen.
+pub fn target_status<'a>(
+    status: &'a serde_json::Value,
+    selected: Option<&str>,
+) -> Option<&'a serde_json::Value> {
+    let Some(key) = selected else {
+        return Some(status);
+    };
+    status["monitors"].as_array()?.iter().find(|m| {
+        if key == PRIMARY {
+            m["primary"] == true && m["display_key"].is_string()
+        } else {
+            m["display_key"] == key
+        }
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Identity {
     Serial([u8; 32]),
@@ -142,5 +171,78 @@ mod tests {
         assert_eq!(unique(&ids, 0), None);
         assert_eq!(unique(&ids, 1), laptop);
         assert_eq!(unique(&ids, 2), None);
+    }
+
+    #[test]
+    fn playback_controls_follow_the_target_in_a_mixed_layout() {
+        let status = serde_json::json!({"state":"playing", "monitors":[
+            {"primary":false,"display_key":"a","state":"playing"},
+            {"primary":true,"display_key":"b","state":"paused"}
+        ]});
+        let state = |key| target_status(&status, key).map(|m| m["state"].as_str().unwrap());
+        assert_eq!(state(Some(PRIMARY)), Some("paused"));
+        assert_eq!(state(Some("a")), Some("playing"));
+        assert_eq!(state(Some("missing")), None);
+        assert_eq!(state(None), Some("playing"));
+    }
+
+    #[test]
+    fn primary_is_resolved_at_apply_time_and_the_assignment_stays_on_that_panel() {
+        let laptop = Identity::read(A, &edid(123, "")).unwrap();
+        let dock = Identity::read(B, &edid(456, "")).unwrap();
+        let mut session = Session::default();
+        for (id, primary) in [(laptop, false), (dock, true)] {
+            if matches_target(Some(PRIMARY), primary, Some(id)) {
+                session.set_screen(&id.key(), Some("last-train"));
+            }
+        }
+        assert_eq!(session.assignment(&dock.key()), Some(("last-train", false)));
+        assert_eq!(session.assignment(&laptop.key()), None);
+        assert!(matches_target(Some(PRIMARY), true, Some(laptop)));
+        assert!(!matches_target(Some(PRIMARY), true, None));
+        assert!(!matches_target(Some(&dock.key()), true, Some(laptop)));
+        assert!(matches_target(Some(&dock.key()), false, Some(dock)));
+        assert!(matches_target(None, false, None));
+    }
+
+    #[test]
+    fn assignments_follow_physical_monitors_across_docks_and_restarts() {
+        let screen = |path, serial| Identity::read(path, &edid(serial, "")).unwrap().key();
+        let laptop = screen(A, 100);
+        let home_left = screen(A, 101);
+        let home_right = screen(B, 102);
+        let office = screen(A, 103);
+        let restart = |s: &Session| -> Session {
+            serde_json::from_slice(&serde_json::to_vec(s).unwrap()).unwrap()
+        };
+        let mut session = Session::default();
+        session.set_screen(&laptop, Some("last-train"));
+        session.set_screen(&home_left, Some("ember-cape"));
+        session.set_screen(&home_right, Some("far-side"));
+        session.set_paused(&home_right, true);
+
+        // At work the same make and model occupies the former home port.
+        let mut session = restart(&session);
+        assert_eq!(session.assignment(&office), None);
+        session.set_screen(&office, Some("last-train"));
+        session.set_screen(&laptop, None);
+        assert!(session.active());
+
+        // Back home, the monitor cables and enumeration order are reversed.
+        // Change one wallpaper immediately after restarting the tray player.
+        let mut session = restart(&session);
+        session.set_screen(&screen(B, 101), Some("last-train"));
+        let session = restart(&session);
+        assert_eq!(
+            session.assignment(&screen(A, 102)),
+            Some(("far-side", true))
+        );
+        assert_eq!(session.assignment(&home_left), Some(("last-train", false)));
+        assert_eq!(session.assignment(&laptop), None);
+        assert_eq!(
+            session.assignment(&screen(B, 103)),
+            Some(("last-train", false))
+        );
+        assert_eq!(session.assignment(&screen(A, 104)), None);
     }
 }

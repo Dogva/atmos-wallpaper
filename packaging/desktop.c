@@ -78,9 +78,22 @@ static BOOL CALLBACK monitor(HMONITOR id, HDC dc, LPRECT rect, LPARAM data) {
     WCHAR *digits = info.szDevice + lstrlenW(info.szDevice);
     while (digits > info.szDevice && digits[-1] >= L'0' && digits[-1] <= L'9') --digits;
     out->number = _wtoi(digits);
-    DISPLAY_DEVICEW target = {sizeof(target)};
-    EnumDisplayDevicesW(info.szDevice, 0, &target, EDD_GET_DEVICE_INTERFACE_NAME);
-    lstrcpynW(out->device, target.DeviceID[0] ? target.DeviceID : info.szDevice, ARRAYSIZE(out->device));
+    /* A dock can leave inactive devices ahead of the current panel. A cloned
+       desktop with several active targets has no single physical owner. */
+    lstrcpynW(out->device, info.szDevice, ARRAYSIZE(out->device));
+    BOOL found = FALSE;
+    for (DWORD i = 0; ; ++i) {
+        DISPLAY_DEVICEW target = {sizeof(target)};
+        if (!EnumDisplayDevicesW(info.szDevice, i, &target, EDD_GET_DEVICE_INTERFACE_NAME)) break;
+        if (!(target.StateFlags & DISPLAY_DEVICE_ACTIVE)) continue;
+        if (found) {
+            lstrcpynW(out->device, info.szDevice, ARRAYSIZE(out->device));
+            break;
+        }
+        found = TRUE;
+        if (target.DeviceID[0])
+            lstrcpynW(out->device, target.DeviceID, ARRAYSIZE(out->device));
+    }
     return list->count < list->limit;
 }
 
