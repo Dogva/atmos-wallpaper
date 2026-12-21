@@ -12,12 +12,14 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 from . import scenes
-from .render import Renderer
+from .render import Renderer, rgb
+from .weather import Wind
 
-MINT = "#65eed1"
-INK = "#091e1d"
-WHITE = "#f5f7fa"
-MUTED = "#a6a9b5"
+CYAN = "#76deef"
+SUN = "#ffbe85"
+INK = "#1f1720"
+WHITE = "#f1f4fc"
+MUTED = "#acb6cd"
 
 
 def style(widget, classes):
@@ -91,7 +93,7 @@ def icon(name, color=MUTED, size=17, fill=False):
 
 def button(text="", symbol=None, action=None, cls="", tip=None, color=None, size=17, fill=False):
     result = style(Gtk.Button(), "control " + cls)
-    color = color or (INK if "primary" in cls else MINT if "active" in cls else WHITE)
+    color = color or (INK if "primary" in cls else CYAN if "active" in cls else WHITE)
     if symbol and not text:
         style(result, "square")
     row = box(8)
@@ -133,8 +135,18 @@ def scroll(content, horizontal=False):
     return viewport
 
 
-def popup(anchor, options):
+def popover(anchor):
+    # GtkPopover lives outside the content tree. Dispose it explicitly when
+    # switching workspaces or closing the editor with a menu still open.
     pop = Gtk.Popover.new(anchor)
+    handler = anchor.connect("destroy", lambda _: pop.destroy())
+    pop.connect("destroy", lambda _: anchor.disconnect(handler))
+    pop.connect("closed", lambda widget: GLib.idle_add(widget.destroy))
+    return pop
+
+
+def popup(anchor, options):
+    pop = popover(anchor)
     content = margin(box(3, True), 6)
     pop.add(content)
     for name, symbol, callback in options:
@@ -146,7 +158,6 @@ def popup(anchor, options):
         control = button(name, symbol, select, "menuitem", size=16)
         control.get_child().set_halign(Gtk.Align.START)
         add(content, control)
-    pop.connect("closed", lambda *_: GLib.idle_add(pop.destroy))
     pop.show_all()
     pop.popup()
 
@@ -165,8 +176,74 @@ def rounded(ctx, w, h, r, inset=0):
     ctx.close_path()
 
 
+class WindTrace(Gtk.DrawingArea):
+    """A rolling 24-second slice of the same wind that drives the scene."""
+
+    def __init__(self, preview):
+        super().__init__()
+        self.set_size_request(80, 62)
+        self.set_tooltip_text("Wind over 24 seconds · The marker shows the current wind")
+        self.get_accessible().set_name("Scene wind over 24 seconds")
+        self.connect("draw", self.plot)
+        self.scene = preview.scene
+        self.seconds = 0.0
+        preview.connect_after("draw", self.update)
+
+    def update(self, preview, _ctx):
+        # Follow the existing preview clock, including pause, resume and undo.
+        seconds = preview.elapsed() if scenes.motion(preview.scene) == "animated" else 0
+        if self.scene is not preview.scene or abs(seconds - self.seconds) >= 0.075:
+            self.scene = preview.scene
+            self.seconds = seconds
+            self.queue_draw()
+
+    def plot(self, _, ctx):
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        wind = Wind(self.scene)
+        start = max(0, self.seconds - 6)
+
+        def point(t):
+            return (5 + (w - 10) * (t - start) / 24, h * (0.5 - wind.velocity(t) / 5.3))
+
+        ctx.set_line_width(1)
+        ctx.set_source_rgba(*rgb(MUTED), 0.18)
+        for i in range(13):
+            x = round(5 + i * (w - 10) / 12) + 0.5
+            ctx.move_to(x, 6)
+            ctx.line_to(x, h - 6)
+        ctx.move_to(0, h // 2 + 0.5)
+        ctx.line_to(w, h // 2 + 0.5)
+        ctx.stroke()
+        for i in range(145):
+            ctx.line_to(*point(start + i / 6))
+        curve = ctx.copy_path()
+        ctx.line_to(w - 5, h)
+        ctx.line_to(5, h)
+        fill = cairo.LinearGradient(0, 0, 0, h)
+        fill.add_color_stop_rgba(0, *rgb(CYAN), 0.36)
+        fill.add_color_stop_rgba(1, 0.42, 0.38, 0.95, 0)
+        ctx.set_source(fill)
+        ctx.fill()
+        stroke = cairo.LinearGradient(0, 0, w, 0)
+        stroke.add_color_stop_rgb(0, *rgb(CYAN))
+        stroke.add_color_stop_rgb(1, 0.58, 0.51, 0.99)
+        ctx.set_source(stroke)
+        ctx.set_line_width(1.8)
+        ctx.append_path(curve)
+        ctx.stroke()
+        x, y = point(self.seconds)
+        ctx.set_source_rgba(*rgb(SUN), 0.6)
+        ctx.set_line_width(1)
+        ctx.move_to(x, 1)
+        ctx.line_to(x, h - 1)
+        ctx.stroke()
+        ctx.arc(x, y, 4, 0, math.tau)
+        ctx.set_source_rgb(*rgb(SUN))
+        ctx.fill()
+
+
 class Preview(Gtk.DrawingArea):
-    def __init__(self, scene, mode="studio", fps=24, selected=False):
+    def __init__(self, scene, mode="framed", fps=24, selected=False):
         super().__init__()
         self.mode, self.fps, self.selected = mode, fps, selected
         self.renderer = self.size = self.timer = self.error = None
@@ -227,14 +304,17 @@ class Preview(Gtk.DrawingArea):
         if w < 4 or h < 4:
             return
         ctx.save()
-        radius = {"hero": 17, "tile": 12, "studio": 12}.get(self.mode, 0)
+        radius = {"tile": 7, "framed": 10}.get(self.mode, 0)
         if radius:
             rounded(ctx, w, h, radius)
             ctx.clip()
         try:
             if self.size != (w, h) or (not self.renderer and not self.error):
                 self.size = (w, h)
-                self.renderer = Renderer(self.scene, w, h, self.mode == "hero", previous=self.renderer)
+                # AspectFrame has already fitted the composition to whole pixels.
+                # Applying the source aspect a second time can crop an edge.
+                scene = dict(self.scene, aspect=w / h) if self.mode == "framed" else self.scene
+                self.renderer = Renderer(scene, w, h, self.mode == "tile", previous=self.renderer)
                 if self.mode == "tile":
                     surface = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
                     self.renderer.draw(cairo.Context(surface), 0)
@@ -255,19 +335,8 @@ class Preview(Gtk.DrawingArea):
             ctx.move_to(18, h / 2)
             ctx.set_font_size(14)
             ctx.show_text("Preview unavailable · " + self.error.splitlines()[-1][:80])
-        if self.mode == "hero":
-            shade = cairo.LinearGradient(0, h, w * 0.50, h * 0.35)
-            for position, alpha in [(0, 0.88), (0.44, 0.56), (1, 0)]:
-                shade.add_color_stop_rgba(position, 0.016, 0.035, 0.075, alpha)
-            ctx.set_source(shade)
-            ctx.paint()
-            shade = cairo.LinearGradient(0, h, 0, h * 0.55)
-            shade.add_color_stop_rgba(0, 0, 0.01, 0.04, 0.42)
-            shade.add_color_stop_rgba(1, 0, 0, 0, 0)
-            ctx.set_source(shade)
-            ctx.paint()
         if self.points:
-            ctx.set_source_rgba(0.4, 1, 0.8, 0.9)
+            ctx.set_source_rgba(*rgb(CYAN), 0.9)
             for x, y in self.points:
                 ctx.line_to(x * w, y * h)
             ctx.set_line_width(2)
@@ -277,7 +346,7 @@ class Preview(Gtk.DrawingArea):
                 ctx.fill()
         ctx.restore()
         if self.selected:
-            rounded(ctx, w, h, radius, 1.5)
-            ctx.set_source_rgb(0.38, 0.94, 0.82)
-            ctx.set_line_width(3)
+            rounded(ctx, w, h, radius, 1)
+            ctx.set_source_rgb(*rgb(CYAN))
+            ctx.set_line_width(2)
             ctx.stroke()

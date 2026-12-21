@@ -18,10 +18,77 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MINT: Color = Color::from_rgb(111, 235, 201);
-const MUTED: Color = Color::from_rgb(157, 168, 186);
-const SURFACE: Color = Color::from_rgb(24, 28, 36);
-const BASE: Color = Color::from_rgb(14, 17, 23);
+const CYAN: Color = Color::from_rgb(118, 222, 239);
+const SUN: Color = Color::from_rgb(255, 190, 133);
+const MUTED: Color = Color::from_rgb(172, 182, 205);
+const EDGE: Color = Color::from_rgb(41, 49, 71);
+const SURFACE: Color = Color::from_rgb(18, 22, 35);
+const BASE: Color = Color::from_rgb(11, 14, 23);
+const SELECTED: Color = Color::from_rgb(27, 52, 68);
+
+// The trace shows six seconds of history and the gusts ahead. It runs on the
+// preview's clock so it follows pause, speed changes and timeline scrubbing.
+fn wind_trace(ui: &mut Ui, scene: &V, seconds: f64) {
+    let wind = Wind::new(scene);
+    let start = (seconds - 6.).max(0.);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 62.), e::Sense::hover());
+    response.on_hover_text("Scene wind over 24 seconds. The marker shows the current wind.");
+    let p = ui.painter();
+    let plot = e::Rect::from_min_max(rect.min + vec2(106., 0.), rect.max - vec2(5., 0.));
+    p.text(
+        rect.left_center() - vec2(0., 11.),
+        e::Align2::LEFT_CENTER,
+        "Scene wind",
+        e::FontId::proportional(14.),
+        Color::WHITE,
+    );
+    p.text(
+        rect.left_center() + vec2(0., 11.),
+        e::Align2::LEFT_CENTER,
+        format!("{:+.2}", wind.velocity(seconds)),
+        e::FontId::monospace(13.),
+        CYAN,
+    );
+    for i in 0..=12 {
+        let x = plot.left() + plot.width() * i as f32 / 12.;
+        p.vline(x, plot.top() + 6. ..=plot.bottom() - 6., (1., EDGE));
+    }
+    p.hline(plot.x_range(), plot.center().y, (1., EDGE));
+    let point = |t| {
+        e::pos2(
+            plot.left() + plot.width() * ((t - start) / 24.) as f32,
+            plot.center().y - plot.height() * wind.velocity(t) / 5.3,
+        )
+    };
+    let mut points = Vec::with_capacity(145);
+    let mut fill = e::Mesh::default();
+    for i in 0..=144 {
+        let pt = point(start + i as f64 / 6.);
+        points.push(pt);
+        fill.colored_vertex(pt, Color::from_rgba_unmultiplied(112, 192, 252, 54));
+        fill.colored_vertex(e::pos2(pt.x, plot.bottom()), Color::TRANSPARENT);
+        let v = i * 2;
+        if i != 0 {
+            fill.add_triangle(v - 2, v - 1, v);
+            fill.add_triangle(v, v - 1, v + 1);
+        }
+    }
+    p.add(fill);
+    p.add(e::Shape::line(points, (1.8, CYAN)));
+    let marker = point(seconds);
+    p.vline(marker.x, plot.y_range(), (1., SUN.gamma_multiply(0.6)));
+    p.circle_filled(marker, 4., SUN);
+}
+
+fn landscape_title(field: &str) -> String {
+    match field {
+        "lights" => "Lights".into(),
+        "water" => "Water".into(),
+        _ => title(field),
+    }
+}
+
 fn caption(ui: &mut Ui, t: &str) {
     ui.add_space(6.);
     ui.label(Text::new(t.to_uppercase()).size(11.).strong().color(MUTED));
@@ -30,8 +97,8 @@ fn caption(ui: &mut Ui, t: &str) {
 fn primary(ui: &mut Ui, t: &str) -> bool {
     ui.add(
         e::Button::new(Text::new(t).strong().color(BASE))
-            .fill(MINT)
-            .min_size(vec2(106., 34.)),
+            .fill(SUN)
+            .min_size(vec2(116., 36.)),
     )
     .clicked()
 }
@@ -76,7 +143,7 @@ fn switch_clicked(ui: &mut Ui, name: &str, active: bool) -> bool {
         e::Rect::from_center_size(c, vec2(35., 19.)),
         10,
         if active {
-            MINT
+            CYAN
         } else {
             Color::from_rgb(62, 69, 82)
         },
@@ -86,6 +153,9 @@ fn switch_clicked(ui: &mut Ui, name: &str, active: bool) -> bool {
         7.,
         if active { BASE } else { MUTED },
     );
+    if r.has_focus() {
+        p.rect_stroke(rect, 4, (1., CYAN), e::StrokeKind::Inside);
+    }
     r.on_hover_cursor(e::CursorIcon::PointingHand).clicked()
 }
 fn tint(ui: &mut Ui, v: &mut V) {
@@ -188,6 +258,9 @@ fn parameter(ui: &mut Ui, v: &mut V, k: &str, spec: &V) {
                     }
                 });
             });
+            if k == "seed" {
+                return;
+            }
             ui.spacing_mut().slider_width = ui.available_width();
             if ui
                 .add(
@@ -398,11 +471,27 @@ impl Studio {
     }
     fn header(&mut self, ui: &mut Ui) {
         ui.horizontal_centered(|ui| {
-            ui.image((self.logo.id(), vec2(28., 28.)));
-            ui.label(Text::new("Atmos").color(MINT).size(23.).strong());
-            ui.add_space(18.);
-            ui.selectable_value(&mut self.edit, false, "  Library  ");
-            ui.selectable_value(&mut self.edit, true, "  Studio  ");
+            ui.image((self.logo.id(), vec2(32., 32.)));
+            ui.label(Text::new("Atmos").color(Color::WHITE).size(22.).strong());
+            ui.add_space(22.);
+            for (edit, name) in [(false, "Library"), (true, "Studio")] {
+                let active = self.edit == edit;
+                let text = Text::new(name)
+                    .size(14.)
+                    .color(if active { CYAN } else { MUTED });
+                let tab = ui.add(e::Button::new(text).frame(false).min_size(vec2(76., 34.)));
+                if active || tab.hovered() || tab.has_focus() {
+                    ui.painter().hline(
+                        tab.rect.x_range(),
+                        ui.max_rect().bottom() + 8.,
+                        (2., if active { CYAN } else { MUTED }),
+                    );
+                }
+                if tab.clicked() {
+                    self.edit = edit;
+                }
+            }
+            ui.add_space(8.);
             if ui.button("Import").clicked() {
                 if let Some(p) = choose() {
                     self.import(&p)
@@ -463,25 +552,38 @@ impl Studio {
     fn browser(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.heading("Wallpapers");
+            ui.label(
+                Text::new(self.items.len().to_string())
+                    .size(12.)
+                    .color(MUTED),
+            );
             ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
-                ui.toggle_value(&mut self.favorite_only, "★");
+                let only = self.favorite_only;
+                ui.toggle_value(
+                    &mut self.favorite_only,
+                    Text::new("★").color(if only { SUN } else { MUTED }),
+                )
+                .on_hover_text("Show favorites only");
             });
         });
         ui.add_space(6.);
         ui.add(
             e::TextEdit::singleline(&mut self.search)
+                .margin(e::Margin::symmetric(9, 8))
                 .hint_text("Find a wallpaper")
                 .desired_width(f32::INFINITY),
         );
         ui.add_space(6.);
         let mut selected = None;
+        let query = self.search.to_lowercase();
         e::ScrollArea::vertical().show(ui, |ui| {
+            let mut matches = 0;
             for custom in [true, false] {
                 let mut first = true;
                 for (id, s) in &self.items {
                     let name = s["name"].as_str().unwrap_or("Scene");
                     if START.get(id).is_some() == custom
-                        || !name.to_lowercase().contains(&self.search.to_lowercase())
+                        || !name.to_lowercase().contains(&query)
                         || self.favorite_only
                             && !self.prefs["favorites"]
                                 .as_array()
@@ -493,22 +595,31 @@ impl Studio {
                         caption(ui, if custom { "My scenes" } else { "Included" });
                         first = false
                     }
-                    let (rect, r) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 53.), e::Sense::click());
+                    matches += 1;
+                    let thumb_w = (ui.available_width() * 0.37).clamp(58., 94.);
+                    let (rect, r) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), thumb_w * 9. / 16. + 16.),
+                        e::Sense::click(),
+                    );
                     let p = ui.painter().clone();
                     let active = self.id == *id;
-                    if active || r.hovered() {
-                        p.rect_filled(
-                            rect,
-                            7,
-                            if active {
-                                Color::from_rgb(30, 58, 55)
-                            } else {
-                                Color::from_rgb(40, 45, 55)
-                            },
+                    if active || r.hovered() || r.has_focus() {
+                        p.rect_filled(rect, 7, if active { SELECTED } else { EDGE });
+                    }
+                    if active {
+                        p.vline(
+                            rect.left() + 1.,
+                            rect.top() + 8. ..=rect.bottom() - 8.,
+                            (2., CYAN),
                         );
                     }
-                    let thumb = e::Rect::from_min_size(rect.min + vec2(7., 7.), vec2(59., 39.));
+                    if r.has_focus() {
+                        p.rect_stroke(rect, 6, (1., CYAN), e::StrokeKind::Inside);
+                    }
+                    let thumb = e::Rect::from_min_size(
+                        rect.min + vec2(8., 8.),
+                        vec2(thumb_w, thumb_w * 9. / 16.),
+                    );
                     if ui.is_rect_visible(rect) && !self.thumbs.contains_key(id) {
                         let texture = if active {
                             None
@@ -517,13 +628,13 @@ impl Studio {
                                 .ok()
                                 .and_then(|p| bytes(&p).ok())
                                 .and_then(|data| decode(&data).ok())
-                                .map(|im| image::imageops::thumbnail(&im, 118, 78))
+                                .map(|im| image::imageops::thumbnail(&im, 192, 108))
                         } else if world(s).is_none() {
                             Renderer::new(s, 176, 99)
                                 .and_then(|mut r| r.frame(s, 1.5).map(|o| o.read()))
                                 .ok()
                                 .and_then(|b| image::RgbaImage::from_raw(176, 99, b))
-                                .map(|v| image::imageops::thumbnail(&v, 118, 78))
+                                .map(|v| image::imageops::thumbnail(&v, 192, 108))
                         } else {
                             None
                         };
@@ -533,7 +644,7 @@ impl Studio {
                                 id.clone(),
                                 ui.ctx().load_texture(
                                     id,
-                                    e::ColorImage::from_rgba_unmultiplied([118, 78], &im),
+                                    e::ColorImage::from_rgba_unmultiplied([192, 108], &im),
                                     Default::default(),
                                 ),
                             );
@@ -557,17 +668,19 @@ impl Studio {
                         );
                     }
                     p.with_clip_rect(rect).text(
-                        rect.left_center() + vec2(77., -9.),
+                        rect.left_center() + vec2(thumb_w + 18., -9.),
                         e::Align2::LEFT_CENTER,
                         name,
                         e::FontId::proportional(14.),
-                        if active { MINT } else { Color::WHITE },
+                        if active { CYAN } else { Color::WHITE },
                     );
-                    p.text(
-                        rect.left_center() + vec2(77., 10.),
+                    p.with_clip_rect(rect).text(
+                        rect.left_center() + vec2(thumb_w + 18., 10.),
                         e::Align2::LEFT_CENTER,
                         if world(s).is_some() {
-                            "3D scene"
+                            "3D environment"
+                        } else if layers(s).iter().any(|l| l["type"] == "landscape") {
+                            "Landscape"
                         } else if moving(s) {
                             "Animated"
                         } else if clock_visible(s) {
@@ -578,10 +691,16 @@ impl Studio {
                         e::FontId::proportional(11.),
                         MUTED,
                     );
-                    if r.on_hover_cursor(e::CursorIcon::PointingHand).clicked() {
+                    if r.on_hover_text(name)
+                        .on_hover_cursor(e::CursorIcon::PointingHand)
+                        .clicked()
+                    {
                         selected = Some(id.clone())
                     }
                 }
+            }
+            if matches == 0 {
+                ui.label(Text::new("No matching wallpapers").color(MUTED));
             }
         });
         if let Some(id) = selected {
@@ -833,7 +952,7 @@ impl Studio {
                 toggle(ui, l, "visible", &name);
                 if l["type"] == "landscape" && on(l, "visible") {
                     for &field in landscape_effects(l) {
-                        toggle(ui, l, field, &title(field));
+                        toggle(ui, l, field, &landscape_title(field));
                     }
                 }
             }
@@ -987,7 +1106,7 @@ impl Studio {
                     if kind == "landscape" {
                         parameter(ui, l, "image", &spec["image"]);
                         for &field in landscape_effects(l) {
-                            parameter(ui, l, field, &spec[field]);
+                            toggle(ui, l, field, &landscape_title(field));
                         }
                     }
                     for k in [
@@ -1129,12 +1248,12 @@ impl Studio {
             }
             if !self.thumbs.contains_key(&self.id) && !self.id.is_empty() {
                 let im = image::RgbaImage::from_raw(w as _, h as _, output.read()).unwrap();
-                let small = image::imageops::thumbnail(&im, 118, 78);
+                let small = image::imageops::thumbnail(&im, 192, 108);
                 self.thumbs.insert(
                     self.id.clone(),
                     ctx.load_texture(
                         &self.id,
-                        e::ColorImage::from_rgba_unmultiplied([118, 78], &small),
+                        e::ColorImage::from_rgba_unmultiplied([192, 108], &small),
                         Default::default(),
                     ),
                 );
@@ -1162,7 +1281,19 @@ impl Studio {
                         self.s["name"] = json!(value)
                     }
                 } else {
-                    ui.label(Text::new(name).size(23.).strong());
+                    ui.allocate_ui_with_layout(
+                        vec2((ui.available_width() - 122.).max(48.), 36.),
+                        e::Layout::left_to_right(e::Align::Center),
+                        |ui| {
+                            ui.add(
+                                e::Label::new(
+                                    Text::new(name).size(28.).strong().color(Color::WHITE),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(name);
+                        },
+                    );
                 }
                 ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
                     if self.edit {
@@ -1186,9 +1317,9 @@ impl Studio {
                         let id = json!(self.id);
                         if ui
                             .button(if likes.contains(&id) {
-                                "★ Favorite"
+                                Text::new("★ Favorite").color(SUN)
                             } else {
-                                "☆ Favorite"
+                                Text::new("☆ Favorite")
                             })
                             .clicked()
                         {
@@ -1221,9 +1352,15 @@ impl Studio {
             }
         }
         let ar = n(&view, "aspect", 16. / 9.);
+        let show_wind = !self.full
+            && moving(&view)
+            && (view["weather"].is_object()
+                || world(&view).is_some()
+                || layers(&view).iter().any(|l| l["type"] == "landscape"));
+        let reserve = if self.full { 48. } else { 128. };
         let width = ui
             .available_width()
-            .min((ui.available_height() - if self.full { 48. } else { 128. }).max(120.) * ar);
+            .min((ui.available_height() - reserve).max(120.) * ar);
         let (rect, resp) = ui.allocate_exact_size(
             vec2(ui.available_width(), width / ar),
             e::Sense::click_and_drag(),
@@ -1259,7 +1396,7 @@ impl Studio {
                 for (a, b) in [(vec2(f, 0.), vec2(f, 1.)), (vec2(0., f), vec2(1., f))] {
                     p.line_segment(
                         [rect.min + a * rect.size(), rect.min + b * rect.size()],
-                        (1., MINT.gamma_multiply(0.45)),
+                        (1., CYAN.gamma_multiply(0.45)),
                     );
                 }
             }
@@ -1275,7 +1412,7 @@ impl Studio {
                                     pt[0].as_f64().unwrap_or(0.) as _,
                                     pt[1].as_f64().unwrap_or(0.) as _,
                                 );
-                        p.circle_filled(pos, 5., MINT);
+                        p.circle_filled(pos, 5., CYAN);
                         let r = ui.interact(
                             e::Rect::from_center_size(pos, vec2(20., 20.)),
                             ui.id().with(i),
@@ -1290,7 +1427,7 @@ impl Studio {
                     }
                 } else if spec.get("x").is_some() && spec.get("y").is_some() {
                     let pos = rect.min + rect.size() * vec2(n(l, "x", 0.5), n(l, "y", 0.5));
-                    p.circle_stroke(pos, 6., (1.5, MINT));
+                    p.circle_stroke(pos, 6., (1.5, CYAN));
                     if let Some(px) = resp.interact_pointer_pos().filter(|p| rect.contains(*p)) {
                         let v = (px - rect.min) / rect.size();
                         l["x"] = json!(v.x);
@@ -1300,7 +1437,12 @@ impl Studio {
             }
         }
         ui.add_space(7.);
+        let inline_customize = !self.full && !self.edit && ui.available_width() > 494.;
         ui.horizontal_wrapped(|ui| {
+            if ui.available_width() < 470. {
+                ui.spacing_mut().item_spacing.x = 5.;
+                ui.spacing_mut().button_padding.x = 6.;
+            }
             if ui
                 .button(if self.playing { "Pause" } else { "Play" })
                 .clicked()
@@ -1315,7 +1457,7 @@ impl Studio {
             ui.label(
                 Text::new(format!("{:02}:{:04.1}", self.t as u64 / 60, self.t % 60.))
                     .monospace()
-                    .color(MINT),
+                    .color(CYAN),
             );
             e::ComboBox::from_id_salt("speed")
                 .width(65.)
@@ -1336,6 +1478,13 @@ impl Studio {
                 .clicked()
             {
                 self.full = !self.full
+            }
+            if inline_customize {
+                ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
+                    if ui.button("Customize in Studio").clicked() {
+                        self.edit = true
+                    }
+                });
             }
         });
         if !self.full {
@@ -1391,10 +1540,15 @@ impl Studio {
                         }
                     }
                 }
-                if !self.edit && ui.button("Customize in Studio").clicked() {
+                if !inline_customize && !self.edit && ui.button("Customize in Studio").clicked() {
                     self.edit = true
                 }
             });
+            if show_wind && ui.available_height() >= 78. {
+                ui.add_space((ui.available_height() - 84.).max(0.));
+                ui.separator();
+                wind_trace(ui, &view, self.t);
+            }
         }
     }
     fn display_settings(&mut self, ui: &mut Ui) {
@@ -1702,8 +1856,12 @@ impl eframe::App for Studio {
         if !self.full {
             let shell = e::Frame::new().fill(SURFACE).inner_margin(16);
             e::TopBottomPanel::top("top")
-                .exact_height(67.)
-                .frame(shell)
+                .exact_height(56.)
+                .frame(
+                    e::Frame::new()
+                        .fill(SURFACE)
+                        .inner_margin(e::Margin::symmetric(16, 10)),
+                )
                 .show(ctx, |ui| self.header(ui));
             e::TopBottomPanel::bottom("status")
                 .exact_height(36.)
@@ -1724,7 +1882,7 @@ impl eframe::App for Studio {
                         ui.label(
                             Text::new(message)
                                 .color(if self.until > Instant::now() {
-                                    MINT
+                                    CYAN
                                 } else {
                                     MUTED
                                 })
@@ -1755,7 +1913,7 @@ impl eframe::App for Studio {
             e::SidePanel::left("library")
                 .resizable(true)
                 .width_range(196.0..=325.)
-                .default_width(234.)
+                .default_width(252.)
                 .frame(shell)
                 .show(ctx, |ui| {
                     if self.edit {
@@ -1853,10 +2011,10 @@ pub fn run(path: Option<PathBuf>) -> Result<()> {
             style.visuals.panel_fill = BASE;
             style.visuals.window_fill = SURFACE;
             style.visuals.extreme_bg_color = BASE;
-            style.visuals.selection.bg_fill = Color::from_rgb(34, 76, 67);
-            style.visuals.selection.stroke = e::Stroke::new(1.5f32, MINT);
-            style.visuals.widgets.inactive.bg_fill = Color::from_rgb(42, 48, 60);
-            style.visuals.widgets.inactive.weak_bg_fill = Color::from_rgb(36, 42, 52);
+            style.visuals.selection.bg_fill = SELECTED;
+            style.visuals.selection.stroke = e::Stroke::new(1.5f32, CYAN);
+            style.visuals.widgets.inactive.bg_fill = Color::from_rgb(52, 61, 84);
+            style.visuals.widgets.inactive.weak_bg_fill = Color::from_rgb(29, 36, 54);
             style.visuals.widgets.inactive.fg_stroke =
                 e::Stroke::new(1.0f32, Color::from_gray(225));
             style.visuals.widgets.noninteractive.fg_stroke =
@@ -1878,10 +2036,12 @@ pub fn run(path: Option<PathBuf>) -> Result<()> {
             ] {
                 w.corner_radius = 7.into();
             }
-            style.visuals.widgets.active.bg_fill = MINT;
-            style.visuals.widgets.hovered.bg_fill = Color::from_rgb(56, 72, 88);
-            style.visuals.widgets.noninteractive.bg_stroke =
-                e::Stroke::new(1.0f32, Color::from_rgb(45, 52, 65));
+            style.visuals.widgets.active.bg_fill = CYAN;
+            style.visuals.widgets.hovered.bg_fill = Color::from_rgb(46, 70, 91);
+            style.visuals.widgets.noninteractive.bg_stroke = e::Stroke::new(1.0f32, EDGE);
+            style.visuals.widgets.hovered.weak_bg_fill = EDGE;
+            style.visuals.widgets.active.weak_bg_fill = SELECTED;
+            style.visuals.widgets.hovered.bg_stroke = e::Stroke::new(1.0f32, CYAN);
             style.visuals.slider_trailing_fill = true;
             cc.egui_ctx.set_theme(e::ThemePreference::Dark);
             cc.egui_ctx.set_style_of(e::Theme::Dark, style);

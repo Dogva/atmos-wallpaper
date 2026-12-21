@@ -137,10 +137,47 @@ def settle():
     Gtk.main()
 settle()
 assert app.hero.get_allocated_height() > 200
+# Selecting a thumbnail should keep the gallery in place and retain its cached art.
+thumb = app.tiles[1]
+cached = thumb.get_child().renderer
+control = thumb.get_parent()
+assert control.get_can_focus()
+control.grab_focus()
+scroll = app.library_scroll.get_vadjustment()
+scroll.set_value(72)
+position = scroll.get_value()
+control.clicked()
+settle()
+assert app.selected == 'last-train' and app.get_focus() == control
+assert cached is not None and thumb.get_child().renderer is cached
+assert scroll.get_value() == position
+# GTK rounds the fitted frame to whole pixels (e.g. 819 × 461).
+w, h = app.preview.size
+assert abs(w - h * app.items[app.selected]["aspect"]) <= 1
+assert app.preview.renderer.offset == (0, 0)
+assert all(tile.get_child().timer is None for tile in app.tiles)
+app.hero_tools.get_children()[0].clicked()
+assert app.preview.paused and app.preview.timer is None
+app.favorite(app.selected)
+assert app.preview.paused and app.preview.timer is None
+# A workspace change must also dispose open popovers outside the content tree.
+anchor = app.hero_tools.get_children()[0]
+menu = ui.popover(anchor)
+closed = []
+menu.connect("destroy", lambda *_: closed.append(True))
+menu.show_all()
+menu.popup()
 app.select('neon-hour')
+assert closed
 app.open('Studio')
 settle()
 studio=app.studio
+assert studio.layer_scroll.get_allocated_height() < studio.field_scroll.get_allocated_height()
+seed = next(w for w in studio.weather.get_children()[-1].get_children() if isinstance(w, Gtk.SpinButton))
+seed.set_value(39021)
+assert studio.scene["weather"]["seed"] == 39021
+studio.restore(studio.undo, studio.redo)
+assert studio.scene == studio.initial
 studio.toggle(0)
 assert not studio.scene['layers'][0]['visible']
 studio.restore(studio.undo, studio.redo)

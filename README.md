@@ -84,12 +84,14 @@ sudo apt install python3-gi python3-gi-cairo python3-cairo python3-pil python3-n
 
 ## Using Atmos
 
-- **Library** previews a scene. Click the stacked layers beside Pause to switch effects on or off. Changes save automatically. Editing a built-in this way creates a personal copy.
+- **Library** previews a scene. Drag the divider to resize the gallery. Select **Effects** or **3D effects** below the full preview to switch effects on or off. Changes save automatically. Editing a built-in this way creates a personal copy.
 - **Import** accepts a Blender GLB, JPEG, PNG, WebP, scene JSON or Python scene. **New scene** starts with a gradient.
 - **Studio** lets you order layers, set visibility, position effects by clicking the preview, adjust colors, edit Python, and change wind, gusts and seed. The top layer in the list draws last. To mask a foreground object, add a Cutout above the effects to hide, trace the outline and click Finish outline.
 - **Save** keeps an editable scene. Editing a starter saves a new copy. **Save & apply** runs it on the desktop. Eye switches on an applied custom scene save visibility immediately. Other edits take effect on the desktop when saved.
-- **Desktop** or the settings gear lets you pause, stop, set a frame cap, and automatically pause when the active window is maximized or fullscreen. Close the editor to release its resources. The player runs separately until stopped or logged out. Stopping reveals the original wallpaper.
+- The monitor icon during playback or the settings gear lets you pause, stop, set a frame cap, and automatically pause when the active window is maximized or fullscreen. Close the editor to release its resources. The player runs separately until stopped or logged out. Stopping reveals the original wallpaper.
 - **Agent tools** shows editable scene JSON, a copyable prompt and a local MCP configuration. See [the agent guide](AGENTS.md) for commands and recipes.
+
+The wind graph shows 24 seconds of the scene’s wind, including gusts. The apricot marker follows the preview clock. Change Wind, Gusts or Seed in Studio to see how the pattern changes.
 
 Shortcuts include Ctrl+F for search, Ctrl+N for a new scene, Ctrl+S to save in Studio, and F11 for full screen. Escape closes full screen.
 

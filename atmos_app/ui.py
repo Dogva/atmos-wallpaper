@@ -9,15 +9,17 @@ from gi.repository import Gio
 from . import __version__, gltf, player, scenes
 from .render import Renderer, load_font
 from .widgets import (
+    CYAN,
     INK,
-    MINT,
     MUTED,
+    SUN,
     WHITE,
     Gdk,
     GdkPixbuf,
     GLib,
     Gtk,
     Preview,
+    WindTrace,
     add,
     box,
     button,
@@ -28,6 +30,7 @@ from .widgets import (
     label,
     margin,
     overlay,
+    popover,
     popup,
     scroll,
     style,
@@ -46,15 +49,18 @@ class App(Gtk.Window):
         self.set_default_size(min(1300, area.width - 40), min(866, area.height - 108))
         self.set_size_request(940, 630)
         icon_path = str(scenes.ASSETS / "atmos.svg")
-        self.set_icon_list([
-            GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_path, size, size, True)
-            for size in (16, 20, 24, 32, 40, 48, 64, 128, 256)
-        ])
+        self.set_icon_list(
+            [
+                GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_path, size, size, True)
+                for size in (16, 20, 24, 32, 40, 48, 64, 128, 256)
+            ]
+        )
         self.prefs = scenes.settings()
         self.selected = self.prefs["selected"]
         self.items = scenes.library()
         self.query, self.filter, self.order = "", "All wallpapers", "Recent"
         self.page, self.studio = "", None
+        self.gallery_split = None
         self.notice_timer = None
         self.header = style(Gtk.EventBox(), "headingbar")
         self.set_titlebar(self.header)
@@ -77,6 +83,7 @@ class App(Gtk.Window):
             current = scenes.library()
             if current != self.items:
                 self.items = current
+                self.build_cards()
                 self.select(self.selected if self.selected in current else next(iter(current)))
             self.status_button.set_visible(player.control()["state"] != "stopped")
 
@@ -132,6 +139,8 @@ class App(Gtk.Window):
             return
         if not force and not self.can_leave():
             return
+        if self.page == "Library":
+            self.gallery_split = self.panes.get_position()
         self.page = page
         self.studio = None
         self.items = scenes.library()
@@ -154,15 +163,15 @@ class App(Gtk.Window):
 
     def build_header(self):
         clear(self.header)
-        row = margin(box(6), 21, 0)
-        row.set_size_request(-1, 68)
+        row = margin(box(5), 19, 0)
+        row.set_size_request(-1, 56)
         row.set_valign(CENTER)
         self.header.add(row)
         logo = Gtk.Image.new_from_pixbuf(
-            GdkPixbuf.Pixbuf.new_from_file_at_scale(str(scenes.ASSETS / "atmos.svg"), 35, 35, True)
+            GdkPixbuf.Pixbuf.new_from_file_at_scale(str(scenes.ASSETS / "atmos.svg"), 33, 33, True)
         )
         name = label("Atmos", "brand")
-        name.set_margin_end(32)
+        name.set_margin_end(25)
         add(row, logo, name)
         for page, symbol in [
             ("Library", "layout-grid"),
@@ -175,19 +184,23 @@ class App(Gtk.Window):
                 symbol,
                 lambda p=page: self.open(p),
                 "nav active" if current else "nav",
-                color=MINT if current else MUTED,
+                color=CYAN if current else MUTED,
             )
-            b.set_valign(CENTER)
             add(row, b)
         add(row, (box(),))
-        self.status_button = button("Desktop", "monitor", self.settings, "flat", "Manage playback")
+        self.status_button = button("", "monitor", self.settings, "flat", "Desktop playback", SUN)
         self.status_button.set_no_show_all(True)
         self.status_button.get_child().show_all()
         self.status_button.set_visible(player.control()["state"] != "stopped")
         self.settings_button = button("", "settings", self.settings, "flat", "Settings", MUTED, 19)
-        divider = margin(box(cls="divider"), 9, 24)
+        divider = margin(box(cls="divider"), 7, 17)
         controls = [
             self.status_button,
+            button(
+                "Import", "upload", self.import_file, "flat", "Choose a file or drop a GLB into the Library"
+            )
+            if self.page == "Library"
+            else None,
             button("New scene", "plus", self.new, tip="New scene (Ctrl+N)"),
             self.settings_button,
             divider,
@@ -212,7 +225,7 @@ class App(Gtk.Window):
             ),
         ]
         for b in controls:
-            if b != divider:
+            if b and b != divider:
                 b.set_valign(CENTER)
             add(row, b)
         self.header.show_all()
@@ -228,70 +241,54 @@ class App(Gtk.Window):
         )
 
     def library(self):
-        body = margin(box(0, True), 32, 0)
-        self.library_scroll = scroll(body)
-        self.library_scroll.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
-        self.library_scroll.drag_dest_add_uri_targets()
-        self.library_scroll.connect("drag-data-received", self.drop_model)
-        add(self.content, (self.library_scroll,))
-        self.hero = Gtk.Overlay()
-        self.body_width = 0
-        self.hero.set_margin_top(24)
-        self.hero.set_margin_bottom(26)
-        add(body, self.hero)
-        self.build_hero()
-        self.tabs = box(3, cls="switcher")
+        rail = margin(box(13, True), 18, 20)
+        self.count = label("", "count")
+        self.sort_button = button("", "arrow-down-wide-narrow", self.sort, "flat tiny", "Sort library")
+        title = add(box(9), label("Wallpapers", "h1"), self.count, (box(),), self.sort_button)
+        self.tabs = box(4, cls="switcher")
         self.build_tabs()
-        self.search = entry(self.query, "Search wallpapers", "search")
-        self.search.set_width_chars(19)
+        self.search = entry(self.query, "Find a wallpaper", "search")
+        self.search.set_width_chars(12)
         self.search.set_icon_from_pixbuf(Gtk.EntryIconPosition.PRIMARY, icon_data("search", MUTED, 16))
         self.search.connect("changed", self.search_change)
-        self.sort_button = button("", "arrow-down-wide-narrow", self.sort, tip="Sort library")
-        toolbar = add(
-            box(10),
-            self.tabs,
-            (box(),),
-            self.search,
-            self.sort_button,
-            button("Import", "upload", self.import_file, tip="Choose a file or drop a GLB into the Library"),
-        )
-        toolbar.set_margin_bottom(20)
-        add(body, toolbar)
-        self.grid = Gtk.Grid(column_spacing=19, row_spacing=16, column_homogeneous=True)
-        self.grid.set_margin_bottom(22)
-        add(body, self.grid)
-        self.columns = 4
-        self.tile_height = 160
+        self.search.set_tooltip_text("Search wallpapers (Ctrl+F)")
+        self.grid = Gtk.Grid(column_spacing=14, row_spacing=14, column_homogeneous=True)
+        self.library_scroll = scroll(self.grid)
+        self.library_scroll.set_min_content_width(264)
+        add(rail, title, self.search, self.tabs, (self.library_scroll,))
+        self.hero = margin(box(16, True), 30, 24)
+        self.hero.set_size_request(528, -1)
+        self.panes = panes = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        panes.pack1(add(box(cls="rail"), (rail,)), resize=False, shrink=False)
+        panes.pack2(self.hero, resize=True, shrink=False)
+        panes.set_position(self.gallery_split or min(420, round(self.get_size().width * 0.34)))
+        panes.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+        panes.drag_dest_add_uri_targets()
+        panes.connect("drag-data-received", self.drop_model)
+        add(self.content, (panes,))
+        self.build_hero()
+        self.columns, self.tile_height = 2, 106
+        self.gallery_width = 0
         self.build_cards()
-        body.connect("size-allocate", self.layout)
+        self.grid.connect("size-allocate", self.layout)
 
-    def layout(self, body, allocation):
-        width = allocation.width
-        if self.body_width != width:
-            self.body_width = width
-            GLib.idle_add(self.resize_library, body, width)
+    def layout(self, grid, allocation):
+        if self.grid == grid and self.gallery_width != allocation.width:
+            self.gallery_width = allocation.width
+            GLib.idle_add(self.resize_library, grid, allocation.width)
 
-    def resize_library(self, body, width):
+    def resize_library(self, grid, width):
         # GTK can discard size requests made inside a size-allocate callback.
-        if self.page != "Library" or self.hero.get_parent() != body or self.body_width != width:
+        if self.page != "Library" or self.grid != grid or self.gallery_width != width:
             return
-        self.size_hero()
-        columns = max(3, min(6, (width + 30) // 286))
-        self.tile_height = round((width - (columns - 1) * 19) / columns * 9 / 16)
+        columns = max(1, min(6, (width + 14) // 166))
+        self.tile_height = round((width - (columns - 1) * 14) / columns * 9 / 16)
         if self.columns != columns:
             self.columns = columns
             self.build_cards()
         else:
             for tile in self.tiles:
                 tile.set_size_request(-1, self.tile_height)
-
-    def size_hero(self):
-        width = self.body_width or self.get_default_size().width - 64
-        if self.prepared:
-            height = max(310, min(570, round((width - 328) / self.preview.scene.get("aspect", 16 / 9))))
-        else:
-            height = max(274, min(468, round(width * 0.302)))
-        self.hero.set_size_request(-1, height)
 
     def build_hero(self, keep_time=False):
         if keep_time:
@@ -300,86 +297,88 @@ class App(Gtk.Window):
         clear(self.hero)
         scene = self.items[self.selected]
         rate = scenes.motion(scene)
-        self.prepared = gltf.prepared(scene)
-        self.preview = Preview(scene, "studio" if self.prepared else "hero", self.prefs["fps"])
-        self.size_hero()
+        self.preview = Preview(scene, fps=self.prefs["fps"])
         if keep_time:
             self.preview.renderer = renderer
             self.preview.started, self.preview.frozen = prior.started, prior.frozen
             self.preview.paused = prior.paused
-        self.live = label("LIVE PREVIEW" if rate != "still" else "STILL PREVIEW", "overline")
-        if self.preview.paused:
-            self.live.set_text("PAUSED")
-        tag = add(box(7, cls="live"), label("●", "dot"), self.live)
-        actions = box(10, self.prepared)
+
+        world = any(l["type"] == "world" for l in scene["layers"])
+        landscape = next((l for l in scene["layers"] if l["type"] == "landscape"), None)
+        kind = (
+            "3D environment"
+            if world
+            else "Landscape"
+            if landscape
+            else ("Photo" if "image" in scene["background"] else "Scene")
+        )
+        count = len(scene["layers"])
+        detail = f"{count} layer" + ("" if count == 1 else "s")
+        if landscape and count == 1:
+            detail = f"{len(scenes.LANDSCAPES[landscape['image']])} effects"
+        origin = "Included" if self.selected in scenes.STARTERS else "My scenes"
+        meta = add(
+            box(8),
+            icon("mountain" if landscape else "layers", CYAN, 15),
+            label(kind, "metatext"),
+            label("·", "muted"),
+            label(detail, "metatext"),
+            label("·", "muted"),
+            label(origin, "metatext"),
+        )
+        name = label(scene["name"], "headline", truncate=True)
+        name.set_tooltip_text(scene["name"])
         star = self.selected in self.prefs["favorites"]
-        world = next((layer for layer in scene["layers"] if layer["type"] == "world"), None)
-        effects = None
-        if world or any(l["type"] == "landscape" for l in scene["layers"]):
-            effects = button("3D effects" if world else "Effects", "layers", cls="glass big")
-            effects.connect("clicked", self.quick_controls)
         favorite = button(
             "",
             "heart",
             lambda: self.favorite(self.selected),
-            "glass",
-            "Toggle favorite",
-            MINT if star else WHITE,
-            19,
+            "flat",
+            "Remove from favorites" if star else "Add to favorites",
+            SUN if star else WHITE,
+            20,
             star,
         )
-        add(
-            actions,
-            button("Apply wallpaper", "monitor", lambda: self.apply(self.selected), "primary big"),
-            effects,
-            button("Customize", "sliders-horizontal", lambda: self.open("Studio"), "glass big"),
-            None if self.prepared else favorite,
+        apply = button("Apply wallpaper", "monitor", lambda: self.apply(self.selected), "primary big")
+        favorite.set_valign(CENTER)
+        apply.set_valign(CENTER)
+        heading = add(box(12), (add(box(6, True), name, meta),), favorite, apply)
+
+        # Keep every pixel visible, including the edges of camera projections.
+        frame = Gtk.AspectFrame(
+            ratio=scene.get("aspect", 16 / 9), obey_child=False, shadow_type=Gtk.ShadowType.NONE
         )
-        self.hero_tools = box(8)
+        frame.add(self.preview)
+        self.live = label("STILL" if rate == "still" else "LIVE PREVIEW", "overline")
+        if self.preview.paused and rate != "still":
+            self.live.set_text("PAUSED")
+        self.hero_tools = box(5)
         self.preview_controls(self.preview, self.hero_tools, scene, True)
-        if self.prepared:
-            # Keep every pixel visible. A panoramic crop or shading behind
-            # overlaid controls would change the composition and lighting.
-            frame = Gtk.AspectFrame(
-                ratio=scene.get("aspect", 16 / 9), obey_child=False, shadow_type=Gtk.ShadowType.NONE
-            )
-            frame.add(self.preview)
-            side = box(0, True, "panel")
-            side.set_size_request(308, -1)
-            details = add(
-                box(12, True),
-                add(box(8), tag, (box(),), favorite),
-                (box(),),
-                label(scene["name"], "h1", truncate=True),
-                add(box(8), icon("layers"), label("Live simulation", "muted"), (box(),), self.hero_tools),
-                (box(),),
-                actions,
-            )
-            add(side, (margin(details, 20),))
-            self.hero.add(add(box(20), (frame,), side))
-            self.hero.show_all()
-            return
-        self.hero.add(self.preview)
-        overlay(self.hero, tag, START, START, 23)
-        title = label(scene["name"], "headline", truncate=True)
-        title.set_max_width_chars(27)
-        info = add(
-            box(8),
-            icon("audio-lines" if rate != "still" else "image", WHITE, 16),
-            label({"still": "Still", "animated": "Animated", "clock": "Clock"}[rate], "metatext"),
-            label("·", "metatext"),
-            icon("layers", WHITE, 15),
-            label(
-                "3D environment"
-                if world
-                else f"{len(scene['layers'])} layer" + ("" if len(scene["layers"]) == 1 else "s"),
-                "metatext",
-            ),
+        effects = None
+        if scene["layers"]:
+            effects = button("3D effects" if world else "Effects", "layers")
+            effects.connect("clicked", self.quick_controls)
+        transport = add(
+            box(9),
+            self.hero_tools,
+            margin(box(cls="divider"), 6, 9),
+            self.live,
+            (box(),),
+            effects,
+            button("Customize", "sliders-horizontal", lambda: self.open("Studio")),
         )
-        text = add(box(6, True), title, info, actions)
-        actions.set_margin_top(15)
-        overlay(self.hero, text, START, END, 31)
-        overlay(self.hero, self.hero_tools, END, END, 23)
+        add(self.hero, heading, (frame,), transport)
+        if rate == "animated" and (world or landscape or "weather" in scene):
+            params = scene.get("weather", {})
+            wind = params.get("wind", scenes.WEATHER["wind"]["default"])
+            gusts = params.get("gusts", scenes.WEATHER["gusts"]["default"])
+            info = add(
+                box(6, True),
+                add(box(7), icon("wind", CYAN, 17), label("Scene wind", "h3")),
+                label(f"Base {wind:+.2f}   ·   Gusts {gusts:.2f}", "muted small"),
+            )
+            info.set_valign(CENTER)
+            add(self.hero, box(cls="divider"), add(box(24), info, (WindTrace(self.preview),)))
         self.hero.show_all()
 
     def preview_controls(self, preview, holder, scene, hero=False, fullscreen=None):
@@ -390,12 +389,9 @@ class App(Gtk.Window):
             if hero:
                 self.live.set_text("PAUSED" if preview.paused else "LIVE PREVIEW")
             self.preview_controls(preview, holder, scene, hero, fullscreen)
+            holder.get_children()[0].grab_focus()
 
-        cls = "glass" if hero or fullscreen else "flat"
-        if hero and scene["layers"] and not any(l["type"] == "world" for l in scene["layers"]):
-            quick = button("", "layers", cls=cls, tip="Toggle scene layers")
-            quick.connect("clicked", self.quick_controls)
-            add(holder, quick)
+        cls = "glass" if fullscreen else "flat"
         if scenes.motion(scene) != "still":
             add(
                 holder,
@@ -403,7 +399,7 @@ class App(Gtk.Window):
                     "",
                     "play" if preview.paused else "pause",
                     toggle,
-                    cls,
+                    "transport" if hero else cls,
                     "Play preview" if preview.paused else "Pause preview",
                     size=16,
                 ),
@@ -418,7 +414,7 @@ class App(Gtk.Window):
         holder.show_all()
 
     def quick_controls(self, anchor):
-        pop = Gtk.Popover.new(anchor)
+        pop = popover(anchor)
         shell = margin(box(12, True), 16)
         pop.add(shell)
         add(shell, label("Scene layers", "h2"))
@@ -432,12 +428,16 @@ class App(Gtk.Window):
         view.set_size_request(270, min(330, 35 * (len(layers) + len(extras) + len(fields))))
         add(shell, view, label("Changes save automatically.", "muted small"))
 
+        changed = False
+
         def update(switch, _, index):
+            nonlocal changed
             self.selected = player.toggle(self.selected, str(index), switch.get_active())["id"]
             self.items = scenes.library()
             self.persist()
             self.preview.scene = self.items[self.selected]
             self.preview.refresh()
+            changed = True
 
         for field in fields:
             switch = Gtk.Switch(active=landscape.get(field, True))
@@ -459,13 +459,12 @@ class App(Gtk.Window):
                 ),
             )
 
-        def done(*_):
-            pop.destroy()
-            if self.page == "Library":
+        def refresh():
+            if changed and self.page == "Library" and anchor.get_mapped():
                 self.build_hero(keep_time=True)
                 self.build_cards()
 
-        pop.connect("closed", lambda *_: GLib.idle_add(done))
+        pop.connect("closed", lambda _: GLib.idle_add(refresh))
         pop.show_all()
         pop.popup()
 
@@ -499,13 +498,13 @@ class App(Gtk.Window):
 
     def build_tabs(self):
         clear(self.tabs)
-        for text, symbol in [("All wallpapers", None), ("Favorites", "heart"), ("My scenes", "layers")]:
+        for text in ["All wallpapers", "Favorites", "My scenes"]:
             current = self.filter == text
             add(
                 self.tabs,
                 button(
-                    text,
-                    symbol,
+                    "All" if text == "All wallpapers" else text,
+                    None,
                     lambda f=text: self.filter_by(f),
                     "tab active" if current else "tab",
                     color=WHITE if current else MUTED,
@@ -539,6 +538,7 @@ class App(Gtk.Window):
     def build_cards(self):
         clear(self.grid)
         self.tiles = []
+        self.cards = {}
         items = list(self.items.items())
         if self.order == "Name A–Z":
             items.sort(key=lambda item: item[1]["name"].casefold())
@@ -555,29 +555,28 @@ class App(Gtk.Window):
             i = len(self.tiles)
             tile = Gtk.Overlay()
             tile.set_size_request(-1, self.tile_height)
-            tile.add(Preview(scene, "tile", selected=key == self.selected))
-            if key == self.selected:
-                overlay(tile, style(icon("check", INK, 14), "selected-check"), START, START, 12)
-            if favorite:
-                overlay(tile, style(icon("heart", MINT, 15, True), "badge"), END, START, 11)
-            if scenes.motion(scene) != "still":
-                overlay(tile, style(icon("audio-lines", WHITE, 14), "badge"), START, END, 11)
-            event = Gtk.EventBox()
+            picture = Preview(scene, "tile", selected=key == self.selected)
+            tile.add(picture)
+            check = style(icon("check", INK, 13), "selected-check")
+            check.set_no_show_all(True)
+            check.set_visible(key == self.selected)
+            overlay(tile, check, START, START, 8)
+            heart = style(icon("heart", SUN, 14, True), "badge")
+            heart.set_no_show_all(True)
+            heart.set_visible(favorite)
+            overlay(tile, heart, END, START, 7)
+            event = style(Gtk.Button(), "artwork")
             event.add(tile)
-            event.set_above_child(True)
             event.set_tooltip_text(scene["name"])
-            event.connect(
-                "button-press-event", lambda _, e, k=key: self.select(k) if e.button == 1 else False
-            )
-            event.connect(
-                "realize",
-                lambda b: b.get_window().set_cursor(Gdk.Cursor.new_from_name(b.get_display(), "pointer")),
-            )
+            event.get_accessible().set_name(scene["name"])
+            event.connect("clicked", lambda _, k=key: self.select(k))
+            self.cards[key] = picture, check, heart
             more = button("", "ellipsis", cls="flat tiny", tip="Wallpaper options", color=MUTED, size=19)
             more.connect("clicked", lambda b, k=key: self.options(k, b))
             caption = add(box(4), (label(scene["name"], "tile-title", truncate=True),), more)
-            self.grid.attach(add(box(6, True), event, caption), i % self.columns, i // self.columns, 1, 1)
+            self.grid.attach(add(box(1, True), event, caption), i % self.columns, i // self.columns, 1, 1)
             self.tiles.append(tile)
+        self.count.set_text(str(len(self.tiles)))
         if not self.tiles:
             empty = label(
                 "No matching wallpapers"
@@ -586,9 +585,11 @@ class App(Gtk.Window):
                 if self.filter == "Favorites"
                 else "Create a scene or import a photo to start your collection.",
                 "muted",
+                wrap=True,
             )
             empty.set_halign(CENTER)
-            self.grid.attach(margin(empty, 46), 0, 0, self.columns, 1)
+            empty.set_max_width_chars(24)
+            self.grid.attach(margin(empty, 12), 0, 0, self.columns, 1)
         else:
             # Preserve equal widths even when a filter leaves one result.
             for column in range(len(self.tiles), self.columns):
@@ -599,16 +600,25 @@ class App(Gtk.Window):
         self.selected = key
         self.persist()
         self.build_hero()
-        self.build_cards()
-        self.library_scroll.get_vadjustment().set_value(0)
+        # Leave the gallery and its cached surfaces, focus and scroll position intact.
+        for card_key, (picture, check, _) in self.cards.items():
+            selected = card_key == key
+            if picture.selected != selected:
+                picture.selected = selected
+                check.set_visible(selected)
+                picture.queue_draw()
         return True
 
     def favorite(self, key):
         likes = self.prefs["favorites"]
         likes.remove(key) if key in likes else likes.append(key)
         self.persist()
-        self.build_hero()
-        self.build_cards()
+        if self.selected == key:
+            self.build_hero(keep_time=True)
+        if self.filter == "Favorites":
+            self.build_cards()
+        elif key in self.cards:
+            self.cards[key][2].set_visible(key in likes)
 
     def options(self, key, anchor):
         def edit():
@@ -678,6 +688,7 @@ class App(Gtk.Window):
                     self.filter = "My scenes"
                     self.build_tabs()
                     self.search.set_text("")
+                    self.build_cards()
                     self.select(key)
                     self.toast("Wallpaper ready in My scenes")
                     return
@@ -720,13 +731,13 @@ class App(Gtk.Window):
         panel.set_size_request(390, -1)
         dialog.get_content_area().add(panel)
         title = label(self.items[key]["name"], "h3 accent", truncate=True)
-        add(panel, add(box(9), icon("monitor", MINT), (title,)))
+        add(panel, add(box(9), icon("monitor", CYAN), (title,)))
         choices = box(7, True)
 
         def choice(number, title, subtitle):
             control = style(Gtk.Button(), "control monitor-choice")
             control.get_accessible().set_name(f"{title}, {subtitle}")
-            badge = label(str(number), "monitor-number") if number else icon("layout-grid", MINT, 22)
+            badge = label(str(number), "monitor-number") if number else icon("layout-grid", CYAN, 22)
             badge.set_size_request(44, 33)
             badge.set_valign(CENTER)
             if number:
@@ -777,7 +788,7 @@ class App(Gtk.Window):
             player.control("apply", key, monitor)
             self.status_button.show()
             target = f" on monitor {monitor}" if monitor else ""
-            hint = "Close to tray" if os.name == "nt" else "Manage playback in Desktop"
+            hint = "Close to tray" if os.name == "nt" else "Manage playback in Settings"
             self.toast(f"Wallpaper applied{target} · {hint}")
         except (ValueError, OSError) as exc:
             self.message("Could not start playback", exc)
@@ -860,7 +871,7 @@ class App(Gtk.Window):
             )
 
     def settings(self):
-        pop = Gtk.Popover.new(self.settings_button)
+        pop = popover(self.settings_button)
         content = margin(box(16, True), 18)
         content.set_size_request(285, -1)
         pop.add(content)
@@ -908,7 +919,6 @@ class App(Gtk.Window):
                     self.message("Could not create shortcut", "Create a shortcut to Atmos.exe in Explorer.")
 
             add(content, box(cls="divider"), button("Create desktop shortcut", "monitor", create_shortcut))
-        pop.connect("closed", lambda *_: GLib.idle_add(pop.destroy))
         pop.show_all()
         pop.popup()
 

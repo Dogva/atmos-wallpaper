@@ -7,11 +7,13 @@ from copy import deepcopy
 from . import gltf, player, scenes
 from .render import Renderer
 from .widgets import (
-    MINT,
+    CYAN,
     MUTED,
     Gdk,
     Gtk,
+    Pango,
     Preview,
+    WindTrace,
     add,
     box,
     button,
@@ -70,13 +72,6 @@ def copy_text(app, text):
     app.toast("Copied to clipboard")
 
 
-def panel(gap=10):
-    shell = box(0, True, "panel")
-    inner = margin(box(gap, True), 16)
-    add(shell, (inner,))
-    return shell, inner
-
-
 def color_button(value, callback):
     rgba = Gdk.RGBA()
     rgba.parse(value)
@@ -90,7 +85,7 @@ def color_button(value, callback):
     return chooser
 
 
-def slider(name, spec, value, change):
+def slider(name, spec, value, change, stacked=False):
     integer = spec.get("type") == "integer"
     scale = Gtk.Scale.new_with_range(
         Gtk.Orientation.HORIZONTAL, spec["minimum"], spec["maximum"], 1 if integer else 0.01
@@ -108,6 +103,8 @@ def slider(name, spec, value, change):
         change(new)
 
     scale.connect("value-changed", update)
+    if stacked:
+        return add(box(4, True), add(box(), (title,), number), scale)
     return add(box(7), title, (scale,), number)
 
 
@@ -121,10 +118,11 @@ class Studio:
         self.undo, self.redo = [], []
         self.last_edit = None
         self.trace = False
-        self.root = margin(box(20, True), 28, 22)
-        self.title = entry(self.scene["name"], "Scene name")
+        self.root = box()
+        self.title = entry(self.scene["name"], "Scene name", "scene-name")
         self.title.set_max_length(72)
-        self.title.set_width_chars(20)
+        self.title.set_width_chars(5)
+        self.title.set_tooltip_text("Edit scene name")
         self.title.connect("changed", lambda w: self.change(self.scene, "name", w.get_text(), redraw=False))
         self.back = button("", "undo-2", lambda: self.restore(self.undo, self.redo), "flat", "Undo")
         self.forward = button("", "redo-2", lambda: self.restore(self.redo, self.undo), "flat", "Redo")
@@ -135,8 +133,7 @@ class Studio:
             tip="Save to library (Ctrl+S)",
         )
         top = add(
-            box(9),
-            button("", "arrow-left", lambda: app.open("Library"), "flat", "Back to library"),
+            box(4),
             (self.title,),
             self.back,
             self.forward,
@@ -146,7 +143,7 @@ class Studio:
             self.save_button,
             button("Save & apply", "monitor", lambda: self.save(True), "primary"),
         )
-        add(self.root, top)
+
         self.preview = Preview(self.scene, fps=app.prefs["fps"])
         self.preview.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.preview.connect("button-press-event", self.place)
@@ -161,18 +158,29 @@ class Studio:
         self.frame.set_size_request(360, 210)
         self.controls = box(4)
         self.hint = label("Select a layer to edit it.", "muted small", truncate=True)
-        controls = add(box(12), icon("move", MUTED, 15), (self.hint,), self.controls)
-        weather_shell, self.weather = panel(8)
-        work = add(box(12, True), (self.frame,), controls, weather_shell)
-        side, inspector = panel(11)
-        side.set_size_request(332, -1)
-        add(self.root, (add(box(24), (work,), side),))
+        controls = add(
+            box(10),
+            self.controls,
+            margin(box(cls="divider"), 4, 8),
+            (self.hint,),
+            button("Scene JSON", "brackets", self.json_view, "flat", color=MUTED, size=15),
+        )
+        self.weather = box(18)
+        self.trace_view = WindTrace(self.preview)
+        weather = add(box(15), icon("wind", CYAN), label("Environment", "h3"), (self.trace_view,))
+        work = add(box(12, True), top, (self.frame,), controls, box(cls="divider"), weather, self.weather)
+        inspector = margin(box(12, True), 18, 20)
+        side = add(box(cls="rail"), (inspector,))
+        side.set_size_request(344, -1)
+        add(self.root, side, (margin(work, 26, 22),))
         self.add_button = button("", "plus", self.new_layer, "tiny", "Add a layer")
-        add(inspector, add(box(6), (label("Layers", "h2"),), self.add_button))
+        self.layer_count = label("", "count")
+        add(inspector, add(box(9), label("Layers", "h1"), self.layer_count, (box(),), self.add_button))
         self.layer_list = box(3, True)
         self.layer_scroll = scroll(self.layer_list)
-        self.layer_scroll.set_min_content_height(133)
-        add(inspector, (self.layer_scroll,), box(cls="divider"))
+        self.layer_scroll.set_propagate_natural_height(True)
+        self.layer_scroll.set_max_content_height(200)
+        add(inspector, self.layer_scroll, box(cls="divider"))
         self.tools = box(5)
         self.fields = box(14, True)
         self.field_scroll = scroll(self.fields)
@@ -214,6 +222,7 @@ class Studio:
     def rebuild(self):
         self.trace = False
         self.preview.points = None
+        self.frame.set(0.5, 0.5, self.scene.get("aspect", 16 / 9), False)
         self.preview.refresh()
         self.last_edit = None
         self.history_buttons()
@@ -226,22 +235,33 @@ class Studio:
         clear(self.weather)
 
         def adjust(key, value):
-            self.change(self.scene.setdefault("weather", {}), key, value)
+            if "weather" not in self.scene:
+                # Capture the original scene before inserting an optional section.
+                weather = {}
+                self.history((id(weather), key))
+                self.scene["weather"] = weather
+            self.change(self.scene["weather"], key, value)
+            self.trace_view.queue_draw()
 
-        row = add(
-            box(8),
-            icon("wind", MINT),
-            (label("Environment", "h3"),),
-            button("Scene JSON", "brackets", self.json_view, "flat tiny", color=MUTED, size=15),
-        )
-        add(self.weather, row)
         for key, spec in scenes.WEATHER.items():
             value = self.scene.get("weather", {}).get(key, spec["default"])
-            add(self.weather, slider(key, spec, value, lambda v, k=key: adjust(k, v)))
+            if key == "seed":
+                seed = Gtk.SpinButton.new_with_range(spec["minimum"], spec["maximum"], 1)
+                seed.set_numeric(True)
+                seed.set_value(value)
+                seed.get_accessible().set_name("Weather seed")
+                seed.connect("value-changed", lambda w: adjust("seed", w.get_value_as_int()))
+                add(self.weather, add(box(10), label("Seed", "small"), seed))
+            else:
+                control = slider(key, spec, value, lambda v, k=key: adjust(k, v), stacked=True)
+                add(self.weather, (control,))
         self.weather.show_all()
 
     def render_layers(self):
+        focused = self.app.get_focus()
+        refocus = focused and focused.is_ancestor(self.layer_list)
         clear(self.layer_list)
+        self.layer_count.set_text(str(len(self.scene["layers"])))
         for i in reversed(range(-1, len(self.scene["layers"]))):
             if i == -1:
                 name, symbol = "Background", "image"
@@ -251,14 +271,21 @@ class Studio:
                 symbol = SYMBOLS[layer["type"]]
             selected = self.index == i
             control = button(
-                name[:25],
+                name,
                 symbol,
                 lambda n=i: self.choose(n),
                 "layer active" if selected else "layer",
-                color=MINT if selected else MUTED,
+                color=CYAN if selected else MUTED,
                 size=16,
             )
-            control.get_child().set_halign(Gtk.Align.START)
+            control.set_tooltip_text(name)
+            text = control.get_child().get_children()[-1]
+            text.set_ellipsize(Pango.EllipsizeMode.END)
+            text.set_max_width_chars(1)
+            text.set_hexpand(True)
+            control.get_child().set_halign(Gtk.Align.FILL)
+            if selected:
+                selected_control = control
             row = add(box(3), (control,))
             if i >= 0:
                 visible = layer.get("visible", True)
@@ -276,6 +303,8 @@ class Studio:
                 )
             add(self.layer_list, row)
         self.layer_list.show_all()
+        if refocus:
+            selected_control.grab_focus()
 
     def choose(self, index):
         self.index = index
@@ -401,7 +430,7 @@ class Studio:
             )
             values = scenes.expanded(layer)
             if kind == "world":
-                self.hint.set_text("Object motion assigns a simulation to a Blender object.")
+                self.hint.set_text("Use Object motion to animate a mesh.")
                 self.model_fields(layer, values)
             else:
                 for key, spec in scenes.FIELDS[kind].items():
@@ -626,7 +655,7 @@ class Studio:
         add(
             self.fields,
             slider(
-                "Preview crop",
+                "Thumbnail crop",
                 scenes.number(0.5),
                 self.scene.get("focus", 0.5),
                 lambda v: self.change(self.scene, "focus", v),
@@ -698,7 +727,6 @@ class Studio:
             self.preview.scene = updated
             self.title.set_text(updated["name"])
             self.index = len(updated["layers"]) - 1
-            self.frame.set(0.5, 0.5, updated.get("aspect", 16 / 9), False)
             self.rebuild()
 
         self.edit_code("Scene JSON", json.dumps(self.scene, indent=2, ensure_ascii=False), accept)
@@ -741,28 +769,26 @@ class Studio:
 
 
 def agent_panel(app):
-    root = margin(box(20, True), 32, 26)
-    add(root, label("Agent tools", "h1"))
-    left, instructions = panel(16)
-    left.set_size_request(340, -1)
+    instructions = margin(box(14, True), 20, 24)
+    left = add(box(cls="rail"), (scroll(instructions),))
+    left.set_size_request(336, -1)
+
+    def note(text):
+        field = label(text, "muted", wrap=True)
+        field.set_max_width_chars(31)
+        return field
+
     exe = str(scenes.CLI)
     config = json.dumps({"mcpServers": {"atmos": {"command": exe, "args": ["mcp"]}}}, indent=2)
     add(
         instructions,
-        label("Connect your agent", "h2"),
-        label(
-            "Give an MCP client access to the library, layer controls and live scene renderer over local stdio.",
-            "muted",
-            wrap=True,
-        ),
+        label("Agent tools", "h1"),
+        label("CONNECTION", "caption"),
+        note("Connect an MCP client to your local wallpaper library, layer controls and renderer."),
         button("Copy MCP configuration", "copy", lambda: copy_text(app, config), "primary"),
         box(cls="divider"),
-        label("Use the command line", "h3"),
-        label(
-            "A local coding agent can work directly with the Atmos CLI. Copy a starter prompt with the path and scene ID.",
-            "muted",
-            wrap=True,
-        ),
+        label("COMMAND LINE", "caption"),
+        note("Copy a starter prompt with the Atmos command and the selected scene’s ID."),
     )
     prompt = (
         f"Use the local Atmos wallpaper tools at {exe}. Read {scenes.ROOT / 'AGENTS.md'}. "
@@ -780,7 +806,7 @@ def agent_panel(app):
         (box(),),
         label("Local tools · No API key needed", "small accent"),
     )
-    right, editor = panel(12)
+    editor = margin(box(16, True), 26, 24)
     view = code_box(json.dumps(app.items[app.selected], indent=2, ensure_ascii=False))
 
     def load():
@@ -789,15 +815,16 @@ def agent_panel(app):
         except ValueError as exc:
             app.message("Invalid scene", exc)
 
+    actions = add(
+        box(8),
+        button("Copy", "copy", lambda: copy_text(app, contents(view)), "flat"),
+        button("Open in Studio", "sliders-horizontal", load),
+    )
+    actions.set_valign(Gtk.Align.CENTER)
+    name = label(app.items[app.selected]["name"], "h1", truncate=True)
     add(
         editor,
-        add(
-            box(8),
-            (label("Scene JSON", "h2"),),
-            button("Copy", "copy", lambda: copy_text(app, contents(view)), "flat"),
-            button("Open in Studio", "sliders-horizontal", load),
-        ),
+        add(box(8), (add(box(5, True), name, label("SCENE JSON", "caption")),), actions),
         (scroll(view, True),),
     )
-    add(root, (add(box(22), left, (right,)),))
-    return root
+    return add(box(), left, (editor,))

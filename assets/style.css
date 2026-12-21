@@ -1,71 +1,98 @@
+/* Atmos uses cool colors for selection and warm colors for desktop actions. */
+@define-color canvas #0b0e17;
+@define-color rail #121623;
+@define-color raised #1b2132;
+@define-color edge #293147;
+@define-color text #f1f4fc;
+@define-color muted #acb6cd;
+@define-color cyan #76deef;
+@define-color sun #ffbe85;
+@define-color ink #1f1720;
+
 * { font-family: Inter, sans-serif; font-size: 14px; -gtk-icon-shadow: none; text-shadow: none; }
-window, .base, .base viewport { background: #101114; color: #f3f4f7; }
-decoration { border-radius: 14px; }
-.titlebar, .headingbar { padding: 0; background: #151619; border: none; box-shadow: inset 0 -1px #292a2f; }
-.brand { font-weight: 700; font-size: 23px; letter-spacing: -1px; }
-.control, entry, combobox button { background: #212328; color: #f5f6f8; outline: none; box-shadow: none; border: 1px solid #323439; border-radius: 9px; padding: 0 14px; min-height: 36px; min-width: 0; transition: background 140ms ease; }
+window, .base { background: @canvas; color: @text; }
+.base viewport { background: transparent; }
+decoration { border-radius: 10px; }
+.titlebar, .headingbar { padding: 0; background: #10131f; border: none; box-shadow: inset 0 -1px @edge; }
+.brand { font-weight: 700; font-size: 22px; letter-spacing: -0.8px; }
+.control, entry, combobox button, spinbutton { background: @raised; color: @text; outline: none; box-shadow: none; border: 1px solid #343d54; border-radius: 7px; padding: 0 12px; min-height: 34px; min-width: 0; transition: background 120ms ease; }
 .control label { font-weight: 500; font-size: 13px; }
-.control:hover, combobox button:hover { background: #303339; }
-.control:focus, entry:focus { border-color: #72c8b9; }
-.control:disabled { opacity: 0.37; }
-.square { min-width: 36px; padding: 0; }
-.flat, .nav, .menuitem, .layer, .quiet { background: transparent; border-color: transparent; color: #b2b4bd; }
-.flat:hover, .nav:hover, .menuitem:hover, .layer:hover { background: #25272d; color: #fff; }
+.control:hover, combobox button:hover { background: #29334a; }
+.control:disabled { opacity: 0.42; }
+.square { min-width: 34px; padding: 0; }
+.flat, .nav, .menuitem, .layer, .quiet { background: transparent; border-color: transparent; color: @muted; }
+.flat:hover, .nav:hover, .menuitem:hover, .layer:hover { background: #20283b; color: @text; }
+.nav { padding: 0 12px; border-radius: 0; }
 .nav label { font-size: 14px; font-weight: 500; }
-.nav.active, .layer.active { background: #1d3231; color: #73ebd4; }
-.divider { background: #303137; min-height: 1px; min-width: 1px; }
+.nav.active, .tab.active { color: @cyan; box-shadow: inset 0 -2px @cyan; }
+.divider { background: @edge; min-height: 1px; min-width: 1px; }
 .close:hover { background: #aa304b; }
-.tiny { min-height: 29px; min-width: 29px; border-radius: 7px; }
-.primary { background: #71eed2; border-color: transparent; color: #081d1a; }
-.primary:hover { background: #91f9e2; }
-.primary label { font-weight: 600; }
-.big { min-height: 41px; padding: 0 18px; border-radius: 10px; }
-.big label { font-weight: 600; font-size: 14px; }
-.glass { background: rgba(28,32,41,0.67); border: 1px solid rgba(255,255,255,0.23); color: white; }
-.glass:hover { background: rgba(68,75,87,0.9); }
-.glass.square { padding: 0; min-width: 40px; min-height: 40px; border-radius: 10px; }
-.headline { font-size: 39px; font-weight: 700; letter-spacing: -1.4px; color: white; }
-.overline { color: #e7fef9; font-size: 11px; letter-spacing: 1.3px; font-weight: 700; }
-.live { background: rgba(10,18,27,0.55); border-radius: 8px; padding: 7px 11px; }
-.dot { color: #73f9da; font-size: 10px; }
-.metatext { font-size: 13px; color: #e2e6ed; font-weight: 400; }
-.tab { padding: 0 14px; color: #acadb7; background: transparent; border: 1px solid transparent; border-radius: 8px; min-height: 34px; }
-.tab:hover { background: #25272b; }
-.tab.active { color: white; background: #303238; border-color: #393c43; }
+.tiny { min-height: 27px; min-width: 27px; border-radius: 6px; }
+.primary { background: @sun; border-color: transparent; color: @ink; }
+.primary:hover { background: #ffd2ac; }
+.primary label, .big label { font-weight: 600; }
+.big { min-height: 40px; padding: 0 17px; border-radius: 8px; }
+.big label { font-size: 14px; }
+.glass { background: rgba(16,20,33,0.8); border-color: rgba(255,255,255,0.3); color: white; }
+.glass:hover { background: rgba(50,65,88,0.95); }
+.glass.square { padding: 0; min-width: 40px; min-height: 40px; }
+.control:focus, entry:focus, spinbutton:focus, combobox button:focus { border-color: @cyan; }
+.primary:focus { box-shadow: inset 0 0 0 2px @ink; }
+.rail { background: @rail; border-right: 1px solid @edge; }
+paned > separator { min-width: 1px; background: transparent; }
+paned > separator:hover { background: rgba(118,222,239,0.18); }
+.headline { font-size: 34px; font-weight: 600; letter-spacing: -1.1px; color: @text; }
+.overline, .caption { font-size: 11px; letter-spacing: 1.2px; font-weight: 600; color: @muted; }
+.overline { color: @cyan; }
+.metatext { font-size: 13px; color: @muted; }
+.transport { background: @raised; border-radius: 24px; min-width: 37px; min-height: 37px; }
+.tab { padding: 0 10px; color: @muted; background: transparent; border: 1px solid transparent; border-radius: 0; min-height: 32px; }
+.tab:hover { background: @raised; }
 .tab label { font-size: 13px; font-weight: 500; }
-.switcher { background: #191a1e; border-radius: 11px; padding: 4px; }
-.search { background: #191a1e; min-height: 38px; font-size: 13px; padding: 0 12px; }
+.switcher { box-shadow: inset 0 -1px @edge; }
+.count { color: @muted; font-size: 13px; font-family: monospace; }
+.search { min-height: 36px; font-size: 13px; padding: 0 11px; }
 entry image.left { margin-right: 7px; }
-entry, combobox button { background: #18191e; caret-color: #74efd8; }
-entry selection, textview text selection { background: #225c54; color: #ffffff; }
-.tile-title { font-size: 14px; font-weight: 500; color: #f4f5fa; }
-.badge { border-radius: 6px; background: rgba(10,14,22,0.68); padding: 5px 6px; }
-.selected-check { background: #70f4d7; border-radius: 25px; padding: 4px; }
-.h1 { font-size: 25px; font-weight: 700; letter-spacing: -0.7px; }
-.h2 { font-size: 17px; font-weight: 600; }
+entry, combobox button, spinbutton { background: #0e1220; caret-color: @cyan; }
+entry selection, textview text selection { background: #285871; color: white; }
+.artwork { background: transparent; padding: 0; border: 2px solid transparent; border-radius: 9px; box-shadow: none; outline: none; min-height: 0; min-width: 0; }
+.artwork:hover { border-color: #657091; }
+.artwork:focus { border-color: @cyan; }
+.tile-title { font-size: 13px; font-weight: 500; color: @text; }
+.badge { border-radius: 5px; background: rgba(10,14,22,0.8); padding: 5px; }
+.selected-check { background: @cyan; border-radius: 16px; padding: 3px; }
+.h1 { font-size: 23px; font-weight: 600; letter-spacing: -0.7px; }
+.h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.3px; }
 .h3 { font-size: 14px; font-weight: 600; }
-.muted { color: #a2a5b0; }
+.muted { color: @muted; }
 .small { font-size: 12px; }
-.caption { font-size: 11px; font-weight: 600; letter-spacing: 1px; color: #92949f; }
-.accent { color: #6be9d0; }
-.panel, .toast, popover.background { border-radius: 13px; border: 1px solid #2d2e35; background: #1a1b20; }
-popover.background, .toast { background: #212227; color: #f2f4f9; }
-.menuitem { color: #e1e2e9; padding: 0 10px; min-height: 32px; }
-.menuitem:hover { background: #33343c; }
-.layer { padding: 0 11px; }
-.toast { padding: 12px 18px; border-color: #40434a; }
-textview, textview text, .code { font-family: 'DejaVu Sans Mono', monospace; font-size: 13px; color: #b1f2de; background: #101216; }
-.code { padding: 14px; border-radius: 9px; }
+.accent { color: @cyan; }
+.toast, popover.background { border-radius: 10px; border: 1px solid @edge; background: @rail; }
+popover.background, .toast { background: @raised; color: @text; }
+.menuitem { color: @text; padding: 0 10px; min-height: 32px; }
+.menuitem:hover { background: #30394d; }
+.layer { padding: 0 10px; }
+.layer.active { color: @cyan; background: #1b3444; box-shadow: inset 2px 0 @cyan; }
+.toast { padding: 12px 18px; border-color: #46506a; }
+textview, textview text, .code { font-family: 'DejaVu Sans Mono', monospace; font-size: 13px; color: #b4e3f1; background: #090d16; }
+.code { padding: 14px; border-radius: 7px; }
 scale { padding: 8px 6px; }
-scale trough { background: #353841; border: 0; min-height: 4px; }
-scale highlight, switch:checked { background: #63e4c9; border-color: transparent; }
-scale slider { background: #e1f2ef; border: 0; min-height: 13px; min-width: 13px; box-shadow: none; }
-switch { min-height: 22px; }
-switch slider { min-height: 20px; min-width: 20px; }
-scrollbar slider { background: #41434c; border: 3px solid transparent; }
-tooltip, tooltip.background { color: white; background: #303238; }
-.monitor-choice { padding: 12px 14px; background: #1a1c21; }
-.monitor-choice:hover, .monitor-choice:focus { background: #1d3231; border-color: #448c7d; }
-.monitor-choice .monitor-number { color: #78eed4; background: #143232; border: 2px solid #50bda6; border-radius: 6px; font-weight: 700; font-size: 16px; }
+scale trough { background: #3d475f; border: 0; min-height: 4px; }
+scale highlight, switch:checked { background: @cyan; border-color: transparent; }
+scale slider { background: #e4f5fc; border: 0; min-height: 13px; min-width: 13px; box-shadow: none; }
+switch { min-height: 21px; }
+switch slider { min-height: 19px; min-width: 19px; }
+scrollbar slider { background: #485470; border: 3px solid transparent; }
+tooltip, tooltip.background { color: white; background: #27304a; }
+.monitor-choice { padding: 12px 14px; background: @rail; }
+.monitor-choice:hover, .monitor-choice:focus { background: #1b3444; border-color: @cyan; }
+.monitor-choice .monitor-number { color: @cyan; background: #183243; border: 2px solid #569db0; border-radius: 6px; font-weight: 700; font-size: 16px; }
 .monitor-choice .h3 { font-weight: 600; font-size: 14px; }
 .monitor-choice .small { font-size: 12px; font-weight: 400; }
+.scene-name { font-size: 22px; font-weight: 600; letter-spacing: -0.7px; padding: 0 5px; border-color: transparent; background: transparent; }
+.scene-name:hover { background: @rail; border-color: #39465f; }
+.scene-name:focus { background: @rail; border-color: @cyan; }
+spinbutton { padding: 0 4px; }
+spinbutton entry { background: transparent; border: 0; padding: 0 6px; }
+spinbutton button { background: transparent; border: none; padding: 2px 6px; color: @muted; }
+spinbutton button:hover { background: @raised; color: @cyan; }

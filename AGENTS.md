@@ -70,7 +70,7 @@ Here is one possible layer list. Replace the example coordinates with measuremen
 ]
 ```
 
-Layers paint back to front. A cutout restores pixels from the clear background in a polygon. Place it above the weather that goes behind the car, then add highlights and foreground weather. An `image` layer can also hold a transparent PNG from `./atmos import-image`. Set scene `aspect` to 1.77777778 to keep a 16 by 9 composition aligned across displays. `focus` between 0 and 1 controls the wide library crop. `weather` can contain `wind` from -1 to 1, `gusts` from 0 to 1, and integer `seed` from 1 to 99999. The [Windward scene](examples/windward.json) shows how to combine simulated layers.
+Layers paint back to front. A cutout restores pixels from the clear background in a polygon. Place it above the weather that goes behind the car, then add highlights and foreground weather. An `image` layer can also hold a transparent PNG from `./atmos import-image`. Set scene `aspect` to 1.77777778 to keep a 16 by 9 composition aligned across displays. `focus` between 0 and 1 controls the vertical crop in Library thumbnails. The main preview shows the full composition. `weather` can contain `wind` from -1 to 1, `gusts` from 0 to 1, and integer `seed` from 1 to 99999. The [Windward scene](examples/windward.json) shows how to combine simulated layers.
 
 ## Custom simulation code
 
