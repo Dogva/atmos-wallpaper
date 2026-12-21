@@ -1,0 +1,321 @@
+/* Win32 presentation for the portable player. Each monitor has an independent child
+ * window. Only reposition, paint or destroy our own windows. Never cover the icon host. */
+#define WIN32_LEAN_AND_MEAN
+#define UNICODE
+#define COBJMACROS
+#include <windows.h>
+#include <shlobj.h>
+#include <stdint.h>
+#include <wchar.h>
+#define API __declspec(dllexport)
+#include <stdlib.h>
+
+static int invalid;
+static const WCHAR classname[] = L"AtmosLiveWallpaper";
+
+typedef struct Host {
+    HWND parent, icons;
+} Host;
+
+static BOOL CALLBACK find_host(HWND top, LPARAM data) {
+    Host *found = (Host *)data;
+    HWND view = FindWindowExW(top, NULL, L"SHELLDLL_DefView", NULL);
+    if (!view) return TRUE;
+    /* Raised Windows desktops keep a wallpaper child beneath the icon view. */
+    if (FindWindowExW(top, NULL, L"WorkerW", NULL) && top == FindWindowW(L"Progman", NULL)) {
+        found->parent = top;
+        found->icons = view;
+        return FALSE;
+    }
+    /* Traditional Explorer uses a separate, lower top-level WorkerW. */
+    HWND next = top;
+    while ((next = FindWindowExW(NULL, next, L"WorkerW", NULL))) {
+        if (IsWindowVisible(next) && !FindWindowExW(next, NULL, L"SHELLDLL_DefView", NULL)) {
+            found->parent = next;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static LRESULT CALLBACK handler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_ERASEBKGND: return 1;
+        case WM_NCHITTEST: return HTTRANSPARENT;
+        case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+        case WM_PAINT: {
+            PAINTSTRUCT paint;
+            BeginPaint(hwnd, &paint);
+            EndPaint(hwnd, &paint);
+            if (!invalid) invalid = 1;
+            return 0;
+        }
+        case WM_DISPLAYCHANGE: invalid = 2; return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+typedef struct Display {
+    RECT rect;
+    int number, primary;
+    WCHAR device[128];
+} Display;
+
+typedef struct List {
+    Display *items;
+    int count, limit;
+} List;
+
+static BOOL CALLBACK monitor(HMONITOR id, HDC dc, LPRECT rect, LPARAM data) {
+    List *list = (List *)data;
+    MONITORINFOEXW info = {sizeof(info)};
+    if (!GetMonitorInfoW(id, (MONITORINFO *)&info)) return TRUE;
+    Display *out = &list->items[list->count++];
+    out->rect = info.rcMonitor;
+    out->primary = !!(info.dwFlags & MONITORINFOF_PRIMARY);
+    /* GDI names normally end in DISPLAY1, DISPLAY2, etc. The device path is
+       more stable than the GDI number when a cable is moved or reconnected. */
+    WCHAR *digits = info.szDevice + lstrlenW(info.szDevice);
+    while (digits > info.szDevice && digits[-1] >= L'0' && digits[-1] <= L'9') --digits;
+    out->number = _wtoi(digits);
+    DISPLAY_DEVICEW target = {sizeof(target)};
+    EnumDisplayDevicesW(info.szDevice, 0, &target, EDD_GET_DEVICE_INTERFACE_NAME);
+    lstrcpynW(out->device, target.DeviceID[0] ? target.DeviceID : info.szDevice, ARRAYSIZE(out->device));
+    return list->count < list->limit;
+}
+
+API int displays(Display *items, int limit) {
+    if (limit < 1) return 0;
+    DPI_AWARENESS_CONTEXT before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    List list = {items, 0, limit};
+    EnumDisplayMonitors(NULL, NULL, monitor, (LPARAM)&list);
+    if (before) SetThreadDpiAwarenessContext(before);
+    return list.count;
+}
+
+API void detach(HWND surface) {
+    if (IsWindow(surface)) DestroyWindow(surface);
+}
+
+API HWND attach(const RECT *rect) {
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    HWND program = FindWindowW(L"Progman", NULL);
+    if (!program) return 0;
+    Host host = {0};
+    EnumWindows(find_host, (LPARAM)&host);
+    if (!host.parent) {
+        /* Ask Explorer for its wallpaper surface, then inspect the resulting
+         * window hierarchy instead of guessing the OS version. */
+        SendMessageTimeoutW(program, 0x052C, 0xD, 0, SMTO_ABORTIFHUNG, 1000, NULL);
+        SendMessageTimeoutW(program, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, NULL);
+        EnumWindows(find_host, (LPARAM)&host);
+    }
+    if (!host.parent) {
+        SendMessageTimeoutW(program, 0x052C, 0, 0, SMTO_ABORTIFHUNG, 1000, NULL);
+        EnumWindows(find_host, (LPARAM)&host);
+    }
+    if (!host.parent) return 0;
+    WNDCLASSW wc = {0};
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpfnWndProc = handler;
+    wc.lpszClassName = classname;
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return 0;
+    POINT origin = {rect->left, rect->top};
+    if (!ScreenToClient(host.parent, &origin)) return NULL;
+    DWORD style = WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW;
+    if (host.icons) style |= WS_EX_LAYERED;
+    HWND surface = CreateWindowExW(style, classname, L"Atmos wallpaper", WS_CHILD | WS_CLIPSIBLINGS,
+        origin.x, origin.y, rect->right - rect->left, rect->bottom - rect->top,
+        host.parent, NULL, wc.hInstance, NULL);
+    if (!surface) return NULL;
+    if ((host.icons && !SetLayeredWindowAttributes(surface, 0, 255, LWA_ALPHA)) ||
+        !SetWindowPos(surface, host.icons ? host.icons : HWND_BOTTOM, 0, 0, 0, 0,
+                      SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)) {
+        detach(surface);
+        return NULL;
+    }
+    if (!invalid) invalid = 1;
+    return surface;
+}
+
+API int pump(void) {
+    MSG msg;
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    int state = invalid;
+    invalid = 0;
+    return state;
+}
+
+API int alive(HWND surface) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(surface, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+API int covered(HWND surface, const RECT *m) {
+    HWND current = GetForegroundWindow();
+    if (!current || current == GetShellWindow() || current == GetParent(surface) || IsIconic(current))
+        return 0;
+    WCHAR name[128] = {0};
+    GetClassNameW(current, name, 128);
+    if (!lstrcmpW(name,L"WorkerW") || !lstrcmpW(name,L"Progman")) return 0;
+    RECT r;
+    if (!GetWindowRect(current, &r)) return 0;
+    if (r.left<=m->left && r.top<=m->top && r.right>=m->right && r.bottom>=m->bottom) return 1;
+    return IsZoomed(current) && MonitorFromWindow(current, MONITOR_DEFAULTTONULL) ==
+                                MonitorFromRect(m, MONITOR_DEFAULTTONULL);
+}
+
+API int present(HWND surface, int width, int height, const void *bgrx) {
+    if (!alive(surface)) return 0;
+    BITMAPINFO info = {0};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    HDC screen = GetDC(surface);
+    if (!screen) return 0;
+    int lines = SetDIBitsToDevice(screen, 0, 0, width, height, 0,0,0,height,bgrx,&info,DIB_RGB_COLORS);
+    ReleaseDC(surface,screen);
+    return lines != 0;
+}
+
+/* Use the shell folders, including when Desktop is redirected. The startup
+ * link is opt-in and belongs to this user and this exact installation. */
+enum LinkAction { CREATE_DESKTOP, REFRESH_DESKTOP, CHECK_STARTUP, ENABLE_STARTUP, DISABLE_STARTUP };
+
+static int update_link(const WCHAR *exe, const WCHAR *icon, enum LinkAction action,
+                       const WCHAR *suffix) {
+    BOOL startup = action >= CHECK_STARTUP;
+    int folder = startup ? CSIDL_STARTUP : CSIDL_DESKTOPDIRECTORY;
+    if (action == ENABLE_STARTUP) folder |= CSIDL_FLAG_CREATE;
+    WCHAR path[MAX_PATH];
+    if (FAILED(SHGetFolderPathW(NULL, folder, NULL, SHGFP_TYPE_CURRENT, path)) ||
+        lstrlenW(path) + lstrlenW(suffix) >= MAX_PATH) return 0;
+    lstrcatW(path, suffix);
+    DWORD attributes = GetFileAttributesW(path);
+    BOOL exists = attributes != INVALID_FILE_ATTRIBUTES;
+    if (!exists) {
+        if (GetLastError() != ERROR_FILE_NOT_FOUND) return 0;
+        if (action == CHECK_STARTUP || action == REFRESH_DESKTOP) return 0;
+        if (action == DISABLE_STARTUP) return 1;
+    }
+    if (exists && (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return 2;
+    HRESULT initialized = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return 0;
+    IShellLinkW *link = NULL;
+    IPersistFile *file = NULL;
+    int result = 0;
+    if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER,
+                                &IID_IShellLinkW, (void **)&link))) goto finish;
+    if (FAILED(IShellLinkW_QueryInterface(link, &IID_IPersistFile, (void **)&file))) goto finish;
+    if (exists) {
+        WCHAR target[MAX_PATH] = {0}, args[1024] = {0};
+        if (FAILED(IPersistFile_Load(file, path, STGM_READ)) ||
+            FAILED(IShellLinkW_GetPath(link, target, ARRAYSIZE(target), NULL, SLGP_RAWPATH)) ||
+            FAILED(IShellLinkW_GetArguments(link, args, ARRAYSIZE(args)))) goto finish;
+        /* Preserve itch's launch command if this is the WP Engine shortcut. */
+        const WCHAR *base = wcsrchr(target, L'\\');
+        BOOL itch = !startup && base && !lstrcmpiW(base+1, L"itch.exe") &&
+                    (wcsstr(args,L"itch://games/5623226") || wcsstr(args,L"itch://launch/5623226"));
+        if ((!itch && lstrcmpiW(target, exe)) || (startup && lstrcmpW(args, L"--startup"))) {
+            result = 2;
+            goto finish;
+        }
+        if (action == CHECK_STARTUP) { result = 1; goto finish; }
+        if (action == DISABLE_STARTUP) {
+            if (DeleteFileW(path)) {
+                SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, path, NULL);
+                result = 1;
+            }
+            goto finish;
+        }
+        if (action == REFRESH_DESKTOP) {
+            WCHAR previous[MAX_PATH] = {0};
+            int index = -1;
+            if (SUCCEEDED(IShellLinkW_GetIconLocation(link,previous,ARRAYSIZE(previous),&index)) &&
+                !lstrcmpiW(previous,icon) && index == 0) {
+                result = 1;
+                goto finish;
+            }
+        }
+    } else {
+        if (FAILED(IShellLinkW_SetPath(link, exe))) goto finish;
+        if (startup && FAILED(IShellLinkW_SetArguments(link, L"--startup"))) goto finish;
+    }
+    if (FAILED(IShellLinkW_SetIconLocation(link, icon, 0)) ||
+        FAILED(IPersistFile_Save(file, path, TRUE))) goto finish;
+    SHChangeNotify(exists ? SHCNE_UPDATEITEM : SHCNE_CREATE, SHCNF_PATHW, path, NULL);
+    result = 1;
+finish:
+    if (file) IPersistFile_Release(file);
+    if (link) IShellLinkW_Release(link);
+    if (SUCCEEDED(initialized)) CoUninitialize();
+    return result;
+}
+
+API int drift_link(const WCHAR *exe, const WCHAR *icon, int action) {
+    if (action < CREATE_DESKTOP || action > DISABLE_STARTUP) return 0;
+    if (action == REFRESH_DESKTOP) update_link(exe, icon, action, L"\\WP Engine.lnk");
+    return update_link(exe, icon, action,
+                       action >= CHECK_STARTUP ? L"\\Atmos Wallpaper.lnk" : L"\\Atmos.lnk");
+}
+
+/* Classic editor entry point. */
+API int shortcut(const WCHAR *exe) {
+    return drift_link(exe, exe, CREATE_DESKTOP);
+}
+
+/* Briefly label every screen in physical pixels, even at mixed DPI. */
+static LRESULT CALLBACK indicator(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_NCHITTEST) return HTTRANSPARENT;
+    if (msg == WM_TIMER) {
+        DestroyWindow(window);
+        return 0;
+    }
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT paint;
+        HDC dc = BeginPaint(window, &paint);
+        RECT r;
+        WCHAR text[12];
+        GetClientRect(window, &r);
+        GetWindowTextW(window, text, ARRAYSIZE(text));
+        SetDCBrushColor(dc, RGB(17, 32, 34));
+        FillRect(dc, &r, GetStockObject(DC_BRUSH));
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(111, 239, 211));
+        HFONT font = CreateFontW(-78,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,
+                                  DEFAULT_PITCH,L"Segoe UI");
+        HGDIOBJ old = SelectObject(dc, font);
+        DrawTextW(dc, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, old);
+        DeleteObject(font);
+        EndPaint(window, &paint);
+        return 0;
+    }
+    return DefWindowProcW(window, msg, wp, lp);
+}
+
+API void identify_display(const RECT *rect, int number) {
+    WNDCLASSW wc = {0};
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpfnWndProc = indicator;
+    wc.lpszClassName = L"AtmosMonitorNumber";
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return;
+    DPI_AWARENESS_CONTEXT before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    WCHAR text[12];
+    _itow(number, text, 10);
+    HWND window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+        wc.lpszClassName, text, WS_POPUP, rect->left + 40, rect->top + 40, 154, 112,
+        NULL, NULL, wc.hInstance, NULL);
+    if (window) {
+        if (SetTimer(window, 1, 2500, NULL)) ShowWindow(window, SW_SHOWNOACTIVATE);
+        else DestroyWindow(window);
+    }
+    if (before) SetThreadDpiAwarenessContext(before);
+}

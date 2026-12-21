@@ -1,0 +1,69 @@
+{
+  "coastal-express": {
+    "name": "Coastal Express",
+    "background": {"image": "coast.jpg"},
+    "layers": [
+      {"type": "glints", "color": "#fff2cf", "count": 165, "x": 0.22, "y": 0.57, "width": 0.44, "height": 0.13, "size": 1.2},
+      {"type": "glow", "color": "#ffbf62", "x": 0.07, "y": 0.46, "size": 0.32, "opacity": 0.44, "speed": 0.8},
+      {"type": "birds", "color": "#332f4c", "y": 0.36, "x": 0.3, "width": 0.48, "height": 0.21, "count": 7},
+      {"type": "petals", "color": "#ffc286", "count": 23, "size": 0.9, "speed": 0.7}
+    ]
+  },
+  "neon-hour": {
+    "name": "Neon Hour",
+    "background": {"image": "neon.jpg"},
+    "layers": [
+      {"type": "rain", "opacity": 0.42, "count": 320, "color": "#c6d9ff", "speed": 0.75},
+      {"type": "glow", "x": 0.56, "y": 0.45, "color": "#fb6481", "size": 0.25, "speed": 0.6}
+    ]
+  },
+  "hidden-grove": {
+    "name": "Hidden Grove",
+    "background": {"image": "grove.jpg"},
+    "layers": [
+      {"type": "fireflies", "color": "#fff899", "count": 83, "y": 0.64, "height": 0.68, "size": 1.4},
+      {"type": "glints", "color": "#fffec2", "x": 0.38, "y": 0.76, "width": 0.15, "height": 0.3, "count": 45}
+    ]
+  },
+  "alpenglow": {
+    "name": "Alpenglow",
+    "background": {"image": "frost.jpg"},
+    "layers": [{"type": "snow", "count": 135, "speed": 0.48, "size": 1.1}]
+  },
+  "solar-drift": {
+    "name": "Solar Drift",
+    "background": {"image": "desert.jpg"},
+    "layers": []
+  },
+  "silk": {
+    "name": "Liquid Silk",
+    "background": {"colors": ["#070b25","#4836ab","#ffa0c2"], "angle": 35},
+    "layers": [
+      {"type": "waves", "color": "#ffbce5", "speed": 0.4, "opacity": 0.65},
+      {"type": "waves", "color": "#738dff", "speed": 0.6, "opacity": 0.65, "y": 0.65, "size": 0.8}
+    ]
+  },
+  "blue-moon": {
+    "name": "Blue Moon",
+    "background": {"colors": ["#030d26", "#11667e", "#6ec5cf"], "angle": 90},
+    "layers": [
+      {"type": "stars", "color": "#bdffff", "count": 235, "height": 0.6, "y": 0.3},
+      {"type": "glow", "color": "#93ffff", "x": 0.5, "y": 0.47, "size": 0.5, "speed": 0.4},
+      {"type": "orb", "color": "#eefff5", "size": 0.14, "y": 0.47},
+      {"type": "hills", "color": "#06394d", "y": 0.6, "size": 0.85},
+      {"type": "hills", "color": "#032034", "y": 0.73, "size": 1.2},
+      {"type": "hills", "color": "#051327", "y": 0.84, "size": 0.6}
+    ]
+  },
+  "rose-quartz": {
+    "name": "Rose Quartz",
+    "background": {"colors": ["#582c65","#f06c85","#ffc489"], "angle": 120},
+    "layers": [
+      {"type": "glow", "color": "#ffc293", "x": 0.25, "y": 0.55, "size": 1, "opacity": 0.8, "speed": 0},
+      {"type": "hills", "color": "#b83858", "y": 0.72, "size": 1.6, "opacity": 0.65},
+      {"type": "hills", "color": "#48234d", "y": 0.76, "size": 0.72},
+      {"type": "hills", "color": "#211533", "y": 0.87, "size": 1.1},
+      {"type": "clock", "size": 0.17, "y": 0.41}
+    ]
+  }
+}

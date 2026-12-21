@@ -1,0 +1,356 @@
+{
+  "adwaita-icon-theme": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-adwaita-icon-theme-51.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "27323f39c04761d94b882ad012dd4a78eccc0efe4e0d8d5a28786a5eec6bdc4c",
+    "URL": "https://gitlab.gnome.org/GNOME/adwaita-icon-theme",
+    "LICENSE": "spdx:LGPL-3.0-or-later OR CC-BY-SA-3.0"
+  },
+  "atk": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-atk-2.62.2-1-any.pkg.tar.zst",
+    "SHA256SUM": "8f4ff29e1289e50c39a3bc68e4419634ab67f96d17d45a8870b86c4e6e69a3df",
+    "URL": "https://gnome.pages.gitlab.gnome.org/at-spi2-core/atk/",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "brotli": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-brotli-1.2.1-2-any.pkg.tar.zst",
+    "SHA256SUM": "bbb3902c8d814bb32e8dee71859ec8742f74ed94ef3e8d2da23518caf329e168",
+    "URL": "https://github.com/google/brotli",
+    "LICENSE": "spdx:MIT"
+  },
+  "bzip2": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-bzip2-1.0.8-4-any.pkg.tar.zst",
+    "SHA256SUM": "f03a2174034ddd2d96cecd34f617c5f8e2ef86c812b8d2bb3b8875257f2c8bfa",
+    "URL": "https://sourceware.org/bzip2/",
+    "LICENSE": "custom"
+  },
+  "cairo": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-cairo-1.18.6-2-any.pkg.tar.zst",
+    "SHA256SUM": "021c0a4d1df463d08d0cac170818a7cbaccaa5b09ac6edc7948e461cb5a46e85",
+    "URL": "https://cairographics.org/",
+    "LICENSE": "spdx:LGPL-2.1-or-later OR MPL-1.1"
+  },
+  "cc-libs": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-cc-libs-16.2.0-7-any.pkg.tar.zst",
+    "SHA256SUM": "bf7dea230d49527d4634cb959a9e500b0f15f44e8ccfc690b99cba2299f17797",
+    "URL": "https://gcc.gnu.org",
+    "LICENSE": "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+  },
+  "expat": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-expat-2.11.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "7bdbb4069fa5540252e03dd91e4914278d1f3735514da7adf45396fba071e7a7",
+    "URL": "https://libexpat.github.io/",
+    "LICENSE": "spdx:MIT"
+  },
+  "fontconfig": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-fontconfig-2.18.4-1-any.pkg.tar.zst",
+    "SHA256SUM": "27e97626d0c9198f4967a8256c98f3ed4f46ec82956dc671cbc2c1de631e45de",
+    "URL": "https://wiki.freedesktop.org/www/Software/fontconfig/",
+    "LICENSE": "custom"
+  },
+  "freetype": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-freetype-2.15.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "a9a691f71d1a553099c54ca666e611abfb2b4ff08dae24f2a5af72e22a7e5feb",
+    "URL": "https://www.freetype.org/",
+    "LICENSE": "spdx:GPL-2.0-or-later OR FTL"
+  },
+  "fribidi": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-fribidi-1.0.18-1-any.pkg.tar.zst",
+    "SHA256SUM": "4837d3626349c617aaa2db3d116f9b7ea208b11644f507a6a83eab36bb3ac920",
+    "URL": "https://github.com/fribidi/fribidi",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "gdk-pixbuf2": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-gdk-pixbuf2-2.44.8-1-any.pkg.tar.zst",
+    "SHA256SUM": "aacfe4bdf635b1ad5bd50ffe9b106f9256e5aee567aec37d4fabe142a0353419",
+    "URL": "https://gitlab.gnome.org/GNOME/gdk-pixbuf",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "gettext-runtime": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+    "URL": "https://www.gnu.org/software/gettext/",
+    "LICENSE": "spdx:GPL-3.0-or-later AND LGPL-2.1-or-later"
+  },
+  "glib2": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-glib2-2.90.2-2-any.pkg.tar.zst",
+    "SHA256SUM": "a14bb884f790219db1210b2d259b96c354327ce2b9ac0794f179e23885237629",
+    "URL": "https://gitlab.gnome.org/GNOME/glib",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "gobject-introspection-runtime": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-gobject-introspection-runtime-1.86.0-4-any.pkg.tar.zst",
+    "SHA256SUM": "d33a35499bf5be2e9b28afcc368232e3c5d11bdb07d8832e6814e448c05da476",
+    "URL": "https://gi.readthedocs.io/",
+    "LICENSE": "spdx:LGPL-2.0-only"
+  },
+  "graphite2": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-graphite2-1.3.15-1-any.pkg.tar.zst",
+    "SHA256SUM": "34ca1f88bff10ef182a6b1c8e5622d5029f13b05748e361af13b552b422ea849",
+    "URL": "https://github.com/silnrsi/graphite",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "gtk-update-icon-cache": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-gtk-update-icon-cache-3.24.52-1-any.pkg.tar.zst",
+    "SHA256SUM": "eedfe01d226496699b95b065b3ec2a4fb3c51979b2fd649541a560d1f949ae18",
+    "URL": "https://www.gtk.org/",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "gtk3": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-gtk3-3.24.52-1-any.pkg.tar.zst",
+    "SHA256SUM": "1cdcac269932b5ac613ae6df0c097c8593029ef5d8651e7471ab252922dc8e97",
+    "URL": "https://www.gtk.org/",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "harfbuzz": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-harfbuzz-15.2.0-2-any.pkg.tar.zst",
+    "SHA256SUM": "70fc614d535313c5b5476b79f3febf8486172b8e3cb99ef42f0f8cb9aa4642a1",
+    "URL": "https://harfbuzz.github.io/",
+    "LICENSE": "spdx:MIT"
+  },
+  "hicolor-icon-theme": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-hicolor-icon-theme-0.18-1-any.pkg.tar.zst",
+    "SHA256SUM": "1ef00d7c034935a479f951a36a7b0e17cfdc482765e860924061b98e6948340c",
+    "URL": "https://wiki.freedesktop.org/www/Software/icon-theme/",
+    "LICENSE": "spdx:GPL-2.0-or-later"
+  },
+  "jbigkit": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-jbigkit-2.2-1-any.pkg.tar.zst",
+    "SHA256SUM": "19cca297cc393036972d6cef1c42e63271241a3334df4e573c980f05b2a825ad",
+    "URL": "https://www.cl.cam.ac.uk/~mgk25/jbigkit/",
+    "LICENSE": "spdx:GPL-2.0"
+  },
+  "json-glib": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-json-glib-1.10.8-2-any.pkg.tar.zst",
+    "SHA256SUM": "3b07443be79b7be8062f085d4453161fc71441700494a393807f76c0abda2fc6",
+    "URL": "https://gnome.pages.gitlab.gnome.org/json-glib/",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "lerc": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-lerc-4.3.1-1-any.pkg.tar.zst",
+    "SHA256SUM": "80336f65b73bf6eaa3e84581dc1ddfce8b6bdba2f53031c128bb764501bf9ed0",
+    "URL": "https://github.com/Esri/lerc",
+    "LICENSE": "spdx:Apache-2.0"
+  },
+  "libdatrie": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libdatrie-0.2.14-1-any.pkg.tar.zst",
+    "SHA256SUM": "ea92777801ad325278193a362967540752ae37035016df2f6bcee2d89928a195",
+    "URL": "https://linux.thai.net/projects/datrie",
+    "LICENSE": "LGPL"
+  },
+  "libdeflate": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libdeflate-1.27-1-any.pkg.tar.zst",
+    "SHA256SUM": "eb22af2c0fa5c4873073fbc5f3741cc153a494d9e39fbadf33f0d8983f69bbe4",
+    "URL": "https://github.com/ebiggers/libdeflate",
+    "LICENSE": "spdx:MIT"
+  },
+  "libepoxy": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libepoxy-1.5.10-7-any.pkg.tar.zst",
+    "SHA256SUM": "c6c6994e8ec49071f06cc1fae475406bdf17603d4687ad0bcac2e11078cfd7c8",
+    "URL": "https://github.com/anholt/libepoxy",
+    "LICENSE": "spdx:MIT"
+  },
+  "libffi": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libffi-3.8.3-1-any.pkg.tar.zst",
+    "SHA256SUM": "b34142533d04a900377450afd19f634a520cb2bd22d44ab42bdd6de4c35191f5",
+    "URL": "https://sourceware.org/libffi",
+    "LICENSE": "spdx:MIT"
+  },
+  "libgcc": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+    "SHA256SUM": "bc0ae31c582e0847964b4c8c4b55bb2404a9b7ddce7ebf0b176b6693b76e0c62",
+    "URL": "https://gcc.gnu.org",
+    "LICENSE": "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+  },
+  "libiconv": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+    "SHA256SUM": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+    "URL": "https://www.gnu.org/software/libiconv/",
+    "LICENSE": "spdx:LGPL-2.1-or-later\ndocumentation:spdx:GPL-3.0-or-later"
+  },
+  "libjpeg-turbo": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libjpeg-turbo-3.2.1-1-any.pkg.tar.zst",
+    "SHA256SUM": "8eed77c1e0d6de7f8822687f7b1dfa32cda09394806ef67b23399e63de1a92a6",
+    "URL": "https://libjpeg-turbo.virtualgl.org/",
+    "LICENSE": "custom:BSD-like"
+  },
+  "libpng": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libpng-1.6.59-2-any.pkg.tar.zst",
+    "SHA256SUM": "6cc296f5029220e1a226c4bc50294212b20ab8fcabeb00b5a002667f4a882edc",
+    "URL": "http://www.libpng.org/pub/png/libpng.html",
+    "LICENSE": "custom"
+  },
+  "librsvg": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-librsvg-2.63.4-1-any.pkg.tar.zst",
+    "SHA256SUM": "a47e66bf8df578990ba4421bb7234e525f32739ede1473323425a62066ce7fe8",
+    "URL": "https://wiki.gnome.org/Projects/LibRsvg",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "libstdc++": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst",
+    "SHA256SUM": "4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253",
+    "URL": "https://gcc.gnu.org",
+    "LICENSE": "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+  },
+  "libsystre": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libsystre-1.0.2-3-any.pkg.tar.zst",
+    "SHA256SUM": "62f564b1395d4862db1599b77f6588c32de5c80936845751cf369b31eee1560b",
+    "URL": "https://github.com/msys2/MINGW-packages/tree/master/mingw-w64-libsystre",
+    "LICENSE": "spdx:BSD-2-Clause"
+  },
+  "libthai": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libthai-0.1.30-1-any.pkg.tar.zst",
+    "SHA256SUM": "c90ebbca3e7b4c34f4b3ffa501ba8d00cdaf6340cff7db3c46d79d5e01ef207c",
+    "URL": "https://linux.thai.net/projects/libthai",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "libtiff": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libtiff-4.7.2-2-any.pkg.tar.zst",
+    "SHA256SUM": "258e08a91e6b1703d41730ffe6080c2a40968fe90896b45716c1b41042775076",
+    "URL": "https://libtiff.gitlab.io/libtiff/",
+    "LICENSE": "spdx:MIT"
+  },
+  "libtre": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libtre-0.9.0-2-any.pkg.tar.zst",
+    "SHA256SUM": "d50f22545c50d7c0cd584474bba83f0c7a2cd8aab1aed1ad6c1f9c6452f3c4fc",
+    "URL": "https://github.com/laurikari/tre",
+    "LICENSE": "BSD"
+  },
+  "libwebp": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libwebp-1.6.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "34ff8396c403d484c8777ad49ad0fc06dfb94fadf6f14bcf84d50c45bc6fd17e",
+    "URL": "https://developers.google.com/speed/webp/",
+    "LICENSE": "spdx:BSD-3-Clause"
+  },
+  "libwinpthread": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+    "SHA256SUM": "521ff237e112e56378d0a29457e88dabdccc1d8d1718d26cd813ab22e25ea875",
+    "URL": "https://www.mingw-w64.org/",
+    "LICENSE": "spdx:MIT AND BSD-3-Clause"
+  },
+  "libxml2": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-libxml2-2.15.4-3-any.pkg.tar.zst",
+    "SHA256SUM": "e774c85139c004ce9b4085474d6b3450526c718d2e8c555a87e47adc11f376b1",
+    "URL": "https://gitlab.gnome.org/GNOME/libxml2/-/wikis/home",
+    "LICENSE": "spdx:MIT"
+  },
+  "lzo2": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-lzo2-2.10-3-any.pkg.tar.zst",
+    "SHA256SUM": "717c8065996bea51543518a0d3ab46837bf9a990c41886348bd2fa9484ea23f3",
+    "URL": "https://www.oberhumer.com/opensource/lzo",
+    "LICENSE": "spdx:GPL-2.0-or-later"
+  },
+  "mpdecimal": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-mpdecimal-4.0.1-3-any.pkg.tar.zst",
+    "SHA256SUM": "abf25c3869ba5e5bc3b69fdeb6cd49b060fc1a64d0d2de10918adeae9630a68d",
+    "URL": "https://www.bytereef.org/mpdecimal/index.html",
+    "LICENSE": "spdx:BSD-2-Clause"
+  },
+  "openssl": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-openssl-4.1.1-2-any.pkg.tar.zst",
+    "SHA256SUM": "13573870b96706a91d1670f641aaf9828d471105a272f14ef01eba9c9d66dfaf",
+    "URL": "https://openssl-library.org",
+    "LICENSE": "spdx:Apache-2.0"
+  },
+  "pango": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-pango-1.59.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "28358ded1df195f4c9838f4be0de12a5762299709a97c5850b160399899316ed",
+    "URL": "https://www.pango.org/",
+    "LICENSE": "spdx:LGPL-2.1"
+  },
+  "pcre2": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-pcre2-10.49-2-any.pkg.tar.zst",
+    "SHA256SUM": "44ca7a873b71f1e6ce2b7b671d60bc067249009bd6c732733caa822153ebc4f9",
+    "URL": "https://pcre.org/",
+    "LICENSE": "spdx:BSD-3-Clause"
+  },
+  "pixman": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-pixman-0.46.4-3-any.pkg.tar.zst",
+    "SHA256SUM": "4c01b986563d2b5f7ad6fcec2d0ec9915d2f242ddac5eacddc19971964241cc5",
+    "URL": "https://gitlab.freedesktop.org/pixman/pixman",
+    "LICENSE": "spdx:MIT"
+  },
+  "python": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-3.14.11-1-any.pkg.tar.zst",
+    "SHA256SUM": "3c41029e2900ec9336025b83d4fbe6bdddf94e84079edb11bb04d4369711ca43",
+    "URL": "https://www.python.org/",
+    "LICENSE": "spdx:PSF-2.0"
+  },
+  "python-attrs": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-attrs-26.1.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "825fd83fad80e79366b26904065d77384aaf2cc4d193e77507a5a096c38de4a2",
+    "URL": "https://www.attrs.org/",
+    "LICENSE": "spdx:MIT"
+  },
+  "python-cairo": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-cairo-1.29.2-1-any.pkg.tar.zst",
+    "SHA256SUM": "8eac0882871a74912fd4963ce31a8677d49af374a77ea1d39d64609c288eb139",
+    "URL": "https://pycairo.readthedocs.io",
+    "LICENSE": "spdx:LGPL-2.1-only OR MPL-1.1"
+  },
+  "python-gobject": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-gobject-3.58.2-1-any.pkg.tar.zst",
+    "SHA256SUM": "afd25536937133764407f8891ba8a9a08177dff04ecd6d06444b24477ccc4971",
+    "URL": "https://pygobject.gnome.org/",
+    "LICENSE": "spdx:LGPL-2.1-or-later"
+  },
+  "python-jsonschema": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-jsonschema-4.26.0-2-any.pkg.tar.zst",
+    "SHA256SUM": "32c86b35edc5cfa0b1cd12eeb94c20f907811f2b657cbd0a5d05e4cc2f49c7d1",
+    "URL": "https://python-jsonschema.readthedocs.io/",
+    "LICENSE": "spdx:MIT"
+  },
+  "python-jsonschema-specifications": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-jsonschema-specifications-2025.9.1-3-any.pkg.tar.zst",
+    "SHA256SUM": "63e46d2422bafa4128b1cdea6411bf72f9403722ff0ead3b20361bd42a42a91e",
+    "URL": "https://jsonschema-specifications.readthedocs.io/",
+    "LICENSE": "spdx:MIT"
+  },
+  "python-referencing": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-referencing-0.37.0-3-any.pkg.tar.zst",
+    "SHA256SUM": "d4f5067dfa7ab2352317f6424bbfd05053686f6116e22096c3a99c4e102bb270",
+    "URL": "https://referencing.readthedocs.io",
+    "LICENSE": "spdx:MIT"
+  },
+  "python-rpds-py": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-rpds-py-2026.9.1-1-any.pkg.tar.zst",
+    "SHA256SUM": "128a5934fce03e7e3ba40828e61c4977e6ffcc29de69fc503a25d14449689fb9",
+    "URL": "https://github.com/crate-py/rpds",
+    "LICENSE": "spdx:MIT"
+  },
+  "python-typing_extensions": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-python-typing_extensions-4.16.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "3a64d230c9e96b6569ce23e804f09b8af8e4bb7c4c805a4c3484a9bb58136fbf",
+    "URL": "https://github.com/python/typing_extensions",
+    "LICENSE": "spdx:PSF-2.0"
+  },
+  "shared-mime-info": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-shared-mime-info-2.5.1-2-any.pkg.tar.zst",
+    "SHA256SUM": "bbeec5c6cbf8b67236af536952d17b16c864a27b75d73e28e64e1d5e7d6e375b",
+    "URL": "https://freedesktop.org/Software/shared-mime-info",
+    "LICENSE": "spdx:GPL-2.0-or-later"
+  },
+  "wineditline": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-wineditline-2.208-1-any.pkg.tar.zst",
+    "SHA256SUM": "b07b34de1669e16cfd6743691914f5a66ad4013500bbf0e4c7a7644046ae7b1c",
+    "URL": "https://mingweditline.sourceforge.io/",
+    "LICENSE": "spdx:BSD-3-Clause"
+  },
+  "xz": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-xz-5.8.5-1-any.pkg.tar.zst",
+    "SHA256SUM": "7e4c5483916e2e8419c0804a570ddc1cf1e437f4ec88e245d8c4ebad8e30102d",
+    "URL": "https://tukaani.org/xz",
+    "LICENSE": "spdx:0BSD AND LGPL-2.1-or-later AND GPL-2.0-or-later"
+  },
+  "zlib": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-zlib-1.4-3-any.pkg.tar.zst",
+    "SHA256SUM": "6fdf77245cf360cb487e5494178092fc6108fdc6271f8c058af84cf679be9356",
+    "URL": "https://www.zlib.net/",
+    "LICENSE": "spdx:Zlib"
+  },
+  "zstd": {
+    "FILENAME": "mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+    "SHA256SUM": "d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5",
+    "URL": "https://facebook.github.io/zstd/",
+    "LICENSE": "spdx:BSD-3-Clause OR GPL-2.0-or-later"
+  }
+}

@@ -1,0 +1,143 @@
+/* The player owns the notification icon. The editor can release its previews
+ * and exit on Close, and playback continues while the tray menu is open. */
+#define WIN32_LEAN_AND_MEAN
+#define UNICODE
+#include <windows.h>
+#include <shellapi.h>
+
+#define API __declspec(dllexport)
+#define TRAY_EVENT (WM_APP + 10)
+enum { OPEN = 1, PAUSE_ALL, RESUME_ALL, QUIT };
+static const WCHAR editor_tag[] = L"Atmos.Editor.Window";
+static volatile LONG command, paused, quitting;
+static NOTIFYICONDATAW icon;
+static UINT taskbar_created;
+static const WCHAR *executable;
+
+static BOOL CALLBACK find_editor(HWND window, LPARAM param) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (param == 0) {
+        WCHAR title[32];
+        if (pid != GetCurrentProcessId() || !IsWindowVisible(window)) return TRUE;
+        GetWindowTextW(window, title, ARRAYSIZE(title));
+        if (lstrcmpW(title, L"Atmos")) return TRUE;
+        SetPropW(window, editor_tag, (HANDLE)(ULONG_PTR)pid);
+    } else {
+        if ((DWORD)(ULONG_PTR)GetPropW(window, editor_tag) != pid) return TRUE;
+        *(HWND *)param = window;
+    }
+    return FALSE;
+}
+
+API void mark_editor(void) {
+    EnumWindows(find_editor, 0);
+}
+
+static void action(int choice) {
+    if (!choice) return;
+    if (choice == OPEN || choice == QUIT) {
+        HWND editor = NULL;
+        EnumWindows(find_editor, (LPARAM)&editor);
+        if (choice == OPEN) {
+            if (editor) {
+                if (IsIconic(editor)) ShowWindowAsync(editor, SW_RESTORE);
+                SetForegroundWindow(GetLastActivePopup(editor));
+            } else {
+                static ULONGLONG last_open;
+                ULONGLONG now = GetTickCount64();
+                if (!last_open || now - last_open > 2000) {
+                    last_open = now;
+                    ShellExecuteW(NULL, L"open", executable, NULL, NULL, SW_SHOWNORMAL);
+                }
+            }
+            return;
+        }
+        if (editor) PostMessageW(editor, WM_CLOSE, 0, 0);
+    }
+    InterlockedExchange(&command, choice);
+}
+
+static void menu(HWND owner) {
+    HMENU popup = CreatePopupMenu();
+    if (!popup) return;
+    AppendMenuW(popup, MF_STRING, OPEN, L"Open Atmos");
+    SetMenuDefaultItem(popup, OPEN, FALSE);
+    AppendMenuW(popup, MF_SEPARATOR, 0, NULL);
+    if (paused) AppendMenuW(popup, MF_STRING, RESUME_ALL, L"Resume wallpapers");
+    else AppendMenuW(popup, MF_STRING, PAUSE_ALL, L"Pause wallpapers");
+    AppendMenuW(popup, MF_STRING, QUIT, L"Quit Atmos");
+    POINT point;
+    GetCursorPos(&point);
+    SetForegroundWindow(owner);
+    int selected = TrackPopupMenu(popup, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+                                  point.x, point.y, 0, owner, NULL);
+    DestroyMenu(popup);
+    PostMessageW(owner, WM_NULL, 0, 0);
+    action(selected);
+}
+
+static LRESULT CALLBACK handle_tray(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
+    if (taskbar_created && msg == taskbar_created) {
+        Shell_NotifyIconW(NIM_ADD, &icon);
+        return 0;
+    }
+    switch (msg) {
+        case TRAY_EVENT:
+            if (lp == WM_LBUTTONUP || lp == NIN_SELECT || lp == NIN_KEYSELECT) action(OPEN);
+            if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU) menu(window);
+            return 0;
+        case WM_TIMER:
+            if (quitting) {
+                EndMenu();
+                DestroyWindow(window);
+            }
+            return 0;
+        case WM_DESTROY:
+            Shell_NotifyIconW(NIM_DELETE, &icon);
+            PostQuitMessage(0);
+            return 0;
+    }
+    return DefWindowProcW(window, msg, wp, lp);
+}
+
+/* Called on a dedicated thread with its own Win32 message queue. */
+API int tray_main(const WCHAR *path) {
+    executable = path;
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = handle_tray;
+    wc.lpszClassName = L"AtmosPlaybackTray";
+    wc.hInstance = GetModuleHandleW(NULL);
+    if (!RegisterClassW(&wc)) return 0;
+    taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+    HWND owner = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"Atmos playback",
+        WS_POPUP, 0,0,0,0,NULL,NULL,wc.hInstance,NULL);
+    if (!owner) return 0;
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = owner;
+    icon.uID = 1;
+    icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    icon.uCallbackMessage = TRAY_EVENT;
+    HICON small = NULL;
+    ExtractIconExW(path, 0, NULL, &small, 1);
+    icon.hIcon = small ? small : LoadIconW(NULL, IDI_APPLICATION);
+    lstrcpyW(icon.szTip, L"Atmos - Live wallpapers");
+    BOOL added = Shell_NotifyIconW(NIM_ADD, &icon);
+    SetTimer(owner, 1, 200, NULL);
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    if (small) DestroyIcon(small);
+    return added;
+}
+
+API int tray_command(int is_paused) {
+    InterlockedExchange(&paused, is_paused);
+    return InterlockedExchange(&command, 0);
+}
+
+API void tray_stop(void) {
+    InterlockedExchange(&quitting, 1);
+}

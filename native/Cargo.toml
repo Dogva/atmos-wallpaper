@@ -1,0 +1,31 @@
+[package]
+name = "atmos"
+version = "0.4.7"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+xml = { package = "xml-rs", version = "0.8" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+image = {version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+gl = "0.14"
+glam = "0.30"
+gltf = {version="1.4", default-features=false,features=["extras","utils","names","KHR_lights_punctual"]}
+sha2 = "0.10"
+base64 = "0.22"
+tempfile = "3"
+bytemuck = "1"
+ab_glyph = "0.2"
+chrono = { version="0.4",default-features=false,features=["clock"] }
+[target.'cfg(windows)'.dependencies]
+eframe = {version="0.31", default-features=false,features=["default_fonts","glow"]}
+rfd = {version="0.15", default-features=false}
+windows-sys = {version="0.59",features=["Win32_Graphics_Gdi","Win32_Graphics_OpenGL","Win32_System_LibraryLoader","Win32_UI_WindowsAndMessaging","Win32_System_Pipes","Win32_System_IO","Win32_Security","Win32_Storage_FileSystem","Win32_System_Threading","Win32_System_Memory","Win32_UI_HiDpi"]}
+[build-dependencies]
+cc = "1"
+[profile.release]
+lto = "thin"
+codegen-units = 8
+strip = true
+opt-level = 3

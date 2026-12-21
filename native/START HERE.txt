@@ -1,0 +1,59 @@
+Atmos • Rust preview 0.4.7 • Windows x64
+
+Quit the old Atmos from its tray icon first. Extract the whole ZIP into a new
+folder. Run Atmos.exe. Windows 10 or 11, Explorer and OpenGL 3.3 are required.
+This is an unsigned preview. It uses the local library in %LOCALAPPDATA%\drift.
+
+Drop an original GLB, image or scene JSON onto the app. Choose a display in
+the top bar and click Apply wallpaper. Closing the window leaves only the
+player running. Use its tray menu to reopen, pause, resume or quit.
+Settings includes a desktop shortcut, frame rate, auto-pause and MCP setup.
+In Settings → Wallpaper framing, Fit keeps the entire scene visible. Supported
+weather scenes extend the sky on taller screens such as 16:10. Other scenes
+may have black bars. Fill crops to cover the monitor. Zoom ranges from 50% to 150%.
+Reset returns one display to Fit at 100%. These settings apply immediately and
+are saved per display without modifying the scene or its camera.
+The editor refreshes the icon on existing desktop shortcuts to this copy.
+Choose Create or refresh desktop shortcut to add one.
+
+Switching docks
+Use Identify displays and apply to each wanted screen individually. All monitors
+also covers newly connected screens. If you used it before, select All monitors
+and Stop to clear those assignments before setting up individual screens.
+Atmos matches the monitor serial when available, then the Windows monitor
+interface when no usable serial is reported. Display numbers can change.
+Two screens reporting identical IDs may be indistinguishable. Atmos skips
+individual assignments when it detects a collision or cannot get an ID.
+After upgrading, reapply your wallpaper and check framing once for monitors
+that now use a serial.
+
+Startup
+Turn on Settings → Start Atmos with Windows to restore wallpapers at sign-in.
+Normal uses the Windows Startup folder. Select Fast to use Task Scheduler at
+sign-in, including on battery. Atmos waits for the Windows desktop to appear.
+If Windows blocks the task, keep Normal selected. Timing depends on Windows.
+Apply your wallpapers once with this version. Atmos remembers the scene and
+manual pause state for each display. Turn off Start in the system tray to
+also open Studio. With no wallpaper assigned, Atmos opens the library.
+Stop clears the selected assignment. Quit Atmos preserves it for next sign-in.
+Startup is off by default. Turn it off before moving or deleting the app.
+
+Studio
+• Layers paint from the bottom up. Use Solo, reorder or duplicate layers.
+• Drag items with X and Y values on the canvas. Move mask vertices with Grid on.
+• Effects toggles each simulation. Tuning edits density, light power and more.
+• Looks offers weather presets for layered camera projections. Ordinary GLBs
+  have an Objects tab to assign a behavior per node.
+• Use Original to compare with the saved scene. Scrubbing previews the first
+  30 seconds. Playback continues beyond that. F11 expands the preview.
+• Save as a new copy preserves an existing wallpaper while you experiment.
+  Save updates the selected custom wallpaper and refreshes active displays.
+• Export PNG writes a still. JSON edits stay in the preview until you save.
+
+The live renderer uses the same compiled simulation code and GLSL as the
+earlier player for layered camera projections. 2D effects and Koi Pond have
+new GPU implementations and can look different. This version never executes
+custom Python. Keep 0.3.0 for those scenes. Models and images are local.
+Quit this preview before switching back. Only run one player version at once.
+
+See AGENTS.md for automated editing. Inter font license in assets/fonts.

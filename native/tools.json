@@ -1,0 +1,225 @@
+[
+  {
+    "name": "library",
+    "description": "List saved wallpapers, image keys and desktop status.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "read_scene",
+    "description": "Read a scene by ID for editing. Layer order is back to front.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "scene_fields",
+    "description": "Get available layer types and scene keys, or specify a layer type for its parameters.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layer": {
+          "enum": [
+            "fireflies",
+            "snow",
+            "rain",
+            "petals",
+            "stars",
+            "glints",
+            "birds",
+            "clouds",
+            "trees",
+            "glow",
+            "orb",
+            "waves",
+            "hills",
+            "text",
+            "clock",
+            "image",
+            "cutout",
+            "program",
+            "tint",
+            "world"
+          ]
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "import_model",
+    "description": "Import a local Blender GLB and get an editable scene and object numbers for binding simulations.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "model_objects",
+    "description": "List nodes and simulation modes for a managed 3D model key.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,64}\\.glb$",
+          "description": "Managed GLB key from import_model"
+        }
+      },
+      "required": [
+        "model"
+      ]
+    }
+  },
+  {
+    "name": "import_photo",
+    "description": "Import a user-supplied local JPEG, PNG or WebP. Returns an unsaved scene ready for effects.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "preview",
+    "description": "Render an unsaved scene or saved ID as PNG. Use grid=true to locate objects in a photo. Set time to compare motion. No desktop changes.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scene": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            {
+              "type": "object",
+              "description": "A scene with name, background, and layers. See scene_fields."
+            }
+          ]
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60,
+          "default": 0
+        },
+        "grid": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "scene"
+      ]
+    }
+  },
+  {
+    "name": "save_scene",
+    "description": "Validate and save a custom scene. Omit replace to create a copy. Does not apply.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scene": {
+          "type": "object",
+          "description": "A scene with name, background, and layers. See scene_fields."
+        },
+        "replace": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        }
+      },
+      "required": [
+        "scene"
+      ]
+    }
+  },
+  {
+    "name": "toggle_layer",
+    "description": "Toggle by label, type, zero-based index or world.rain, world.water, world.wind, etc. Updates an active wallpaper. For a starter, saves a new custom copy.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "layer",
+        "visible"
+      ]
+    }
+  },
+  {
+    "name": "playback",
+    "description": "Control the local desktop. Apply only when the user wants to change their wallpaper.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "apply",
+            "status",
+            "pause",
+            "resume",
+            "stop"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "monitor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  }
+]

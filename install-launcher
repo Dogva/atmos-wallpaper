@@ -1,0 +1,39 @@
+#!/usr/bin/python3
+"""Make this checkout launchable from the user's Linux applications menu."""
+
+import os
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+data = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
+target = data / "applications/atmos-wallpaper.desktop"
+target.parent.mkdir(parents=True, exist_ok=True)
+command = str(root / "atmos")
+for char in ("\\", '"', "$", chr(96)):
+    command = command.replace(char, "\\" + char)
+command = '"' + command.replace("%", "%%") + '"'
+target.write_text(f"""[Desktop Entry]
+Type=Application
+Name=Atmos
+GenericName=Live Wallpaper Studio
+Comment=Create, edit and run living desktop scenes
+Exec={command}
+Icon={root / "assets/atmos.svg"}
+Categories=Graphics;
+Terminal=false
+StartupWMClass=Atmos
+Actions=Pause;Resume;Stop;
+
+[Desktop Action Pause]
+Name=Pause wallpaper
+Exec={command} pause
+
+[Desktop Action Resume]
+Name=Resume wallpaper
+Exec={command} resume
+
+[Desktop Action Stop]
+Name=Stop wallpaper
+Exec={command} stop
+""")
+print(target)

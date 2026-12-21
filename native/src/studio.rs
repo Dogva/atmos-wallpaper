@@ -1,0 +1,1869 @@
+use crate::{
+    commands::{fields, save_live},
+    library::*,
+    model::MODES,
+    player::*,
+    renderer::Renderer,
+    startup::Startup,
+};
+use anyhow::{Context as _, Result};
+use eframe::{
+    egui::{self as e, vec2, Color32 as Color, RichText as Text, Ui},
+    glow,
+};
+use serde_json::{json, Value as V};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const MINT: Color = Color::from_rgb(111, 235, 201);
+const MUTED: Color = Color::from_rgb(157, 168, 186);
+const SURFACE: Color = Color::from_rgb(24, 28, 36);
+const BASE: Color = Color::from_rgb(14, 17, 23);
+fn caption(ui: &mut Ui, t: &str) {
+    ui.add_space(6.);
+    ui.label(Text::new(t.to_uppercase()).size(11.).strong().color(MUTED));
+    ui.add_space(3.);
+}
+fn primary(ui: &mut Ui, t: &str) -> bool {
+    ui.add(
+        e::Button::new(Text::new(t).strong().color(BASE))
+            .fill(MINT)
+            .min_size(vec2(106., 34.)),
+    )
+    .clicked()
+}
+fn title(k: &str) -> String {
+    match k {
+        "lights" => "Headlights".into(),
+        "fireflies" => "Lamp moths".into(),
+        "water" => "Wet reflections".into(),
+        "twinkle" => "City windows".into(),
+        "idle" => "Engine idle".into(),
+        "density" => "Rain density".into(),
+        "fog" => "Mist".into(),
+        "opacity" => "Opacity".into(),
+        "world" => "3D environment".into(),
+        _ => {
+            let mut k = k.replace('_', " ");
+            if let Some(c) = k.get_mut(0..1) {
+                c.make_ascii_uppercase()
+            }
+            k
+        }
+    }
+}
+fn toggle(ui: &mut Ui, v: &mut V, k: &str, name: &str) {
+    let active = on(v, k);
+    if switch_clicked(ui, name, active) {
+        v[k] = json!(!active);
+    }
+}
+fn switch_clicked(ui: &mut Ui, name: &str, active: bool) -> bool {
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 26.), e::Sense::click());
+    let p = ui.painter().clone();
+    let c = rect.right_center() - vec2(18., 0.);
+    p.text(
+        rect.left_center(),
+        e::Align2::LEFT_CENTER,
+        name,
+        e::FontId::proportional(14.),
+        if active { Color::WHITE } else { MUTED },
+    );
+    p.rect_filled(
+        e::Rect::from_center_size(c, vec2(35., 19.)),
+        10,
+        if active {
+            MINT
+        } else {
+            Color::from_rgb(62, 69, 82)
+        },
+    );
+    p.circle_filled(
+        c + vec2(if active { 8. } else { -8. }, 0.),
+        7.,
+        if active { BASE } else { MUTED },
+    );
+    r.on_hover_cursor(e::CursorIcon::PointingHand).clicked()
+}
+fn tint(ui: &mut Ui, v: &mut V) {
+    let rgb = v
+        .as_str()
+        .and_then(|s| s.strip_prefix('#'))
+        .and_then(|s| u32::from_str_radix(s, 16).ok())
+        .unwrap_or(0xffffff);
+    let mut c = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8];
+    if ui.color_edit_button_srgb(&mut c).changed() {
+        *v = json!(format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]))
+    }
+}
+fn parameter(ui: &mut Ui, v: &mut V, k: &str, spec: &V) {
+    let name = title(k);
+    ui.push_id(k, |ui| {
+        if spec["type"] == "boolean" {
+            let mut b = v[k]
+                .as_bool()
+                .or(spec["default"].as_bool())
+                .unwrap_or(false);
+            if ui.checkbox(&mut b, &name).changed() {
+                v[k] = json!(b)
+            }
+        } else if matches!(k, "color" | "shadow") {
+            ui.horizontal(|ui| {
+                ui.label(&name);
+                if v[k].is_null() {
+                    let mut color = spec["default"].clone();
+                    tint(ui, &mut color);
+                    if color != spec["default"] {
+                        v[k] = color
+                    }
+                } else {
+                    tint(ui, &mut v[k])
+                }
+            });
+        } else if matches!(k, "text" | "label") {
+            let mut text = v[k]
+                .as_str()
+                .or(spec["default"].as_str())
+                .unwrap_or("")
+                .to_owned();
+            if ui
+                .add(
+                    e::TextEdit::singleline(&mut text)
+                        .hint_text(name)
+                        .char_limit(if k == "text" { 160 } else { 48 }),
+                )
+                .changed()
+            {
+                v[k] = json!(text)
+            }
+        } else if let Some(items) = spec["enum"].as_array() {
+            e::ComboBox::from_label(name)
+                .selected_text(
+                    v[k].as_str()
+                        .or(spec["default"].as_str())
+                        .unwrap_or("Choose"),
+                )
+                .show_ui(ui, |ui| {
+                    for item in items {
+                        if ui
+                            .selectable_label(v[k] == *item, item.as_str().unwrap())
+                            .clicked()
+                        {
+                            v[k] = item.clone()
+                        }
+                    }
+                });
+        } else if let (Some(min), Some(max)) = (spec["minimum"].as_f64(), spec["maximum"].as_f64())
+        {
+            let mut x = v[k].as_f64().or(spec["default"].as_f64()).unwrap_or(min);
+            let integer = spec["type"] == "integer";
+            let places = if integer { 0 } else { 2 };
+            ui.horizontal(|ui| {
+                ui.label(&name);
+                ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
+                    if ui
+                        .add(
+                            e::DragValue::new(&mut x)
+                                .range(min..=max)
+                                .speed(if integer { 1. } else { 0.01 })
+                                .fixed_decimals(places),
+                        )
+                        .changed()
+                    {
+                        v[k] = if integer {
+                            json!(x.round() as i64)
+                        } else {
+                            json!(x)
+                        }
+                    }
+                    if ui
+                        .small_button("↺")
+                        .on_hover_text("Restore default")
+                        .clicked()
+                    {
+                        v[k] = spec["default"].clone();
+                    }
+                });
+            });
+            ui.spacing_mut().slider_width = ui.available_width();
+            if ui
+                .add(
+                    e::Slider::new(&mut x, min..=max)
+                        .fixed_decimals(places)
+                        .show_value(false),
+                )
+                .changed()
+            {
+                v[k] = if integer {
+                    json!(x.round() as i64)
+                } else {
+                    json!(x)
+                }
+            }
+        }
+    });
+}
+fn choose() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Wallpapers", &["glb", "png", "jpg", "jpeg", "webp", "json"])
+        .pick_file()
+}
+struct Studio {
+    logo: e::TextureHandle,
+    items: Vec<(String, V)>,
+    id: String,
+    s: V,
+    initial: V,
+    idx: usize,
+    edit: bool,
+    search: String,
+    prefs: V,
+    renderer: Option<Renderer>,
+    texture: Option<(e::TextureId, u32)>,
+    last: V,
+    t: f64,
+    playing: bool,
+    last_frame: Instant,
+    clock_due: Instant,
+    rate: f64,
+    undo: Vec<V>,
+    redo: Vec<V>,
+    group: bool,
+    grid: bool,
+    solo: bool,
+    original: bool,
+    full: bool,
+    note: String,
+    until: Instant,
+    err: String,
+    monitor: Option<String>,
+    status: V,
+    next_status: Instant,
+    section: usize,
+    dialog: bool,
+    startup: Startup,
+    startup_error: Option<String>,
+    code: Option<String>,
+    pending: Option<String>,
+    closing: bool,
+    allow_close: bool,
+    thumbs: HashMap<String, e::TextureHandle>,
+    favorite_only: bool,
+}
+impl Studio {
+    fn new(path: Option<PathBuf>, logo: e::TextureHandle) -> Self {
+        let prefs = settings();
+        let now = Instant::now();
+        let mut app = Self {
+            logo,
+            items: list(),
+            id: String::new(),
+            s: V::Null,
+            initial: V::Null,
+            idx: 0,
+            edit: false,
+            search: String::new(),
+            prefs,
+            renderer: None,
+            texture: None,
+            last: V::Null,
+            t: 0.,
+            playing: true,
+            last_frame: now,
+            clock_due: now,
+            rate: 1.,
+            undo: vec![],
+            redo: vec![],
+            group: false,
+            grid: false,
+            solo: false,
+            original: false,
+            full: false,
+            note: String::new(),
+            until: now,
+            err: String::new(),
+            monitor: None,
+            status: V::Null,
+            next_status: now,
+            section: 0,
+            dialog: false,
+            startup: Startup::Off,
+            startup_error: None,
+            code: None,
+            pending: None,
+            closing: false,
+            allow_close: false,
+            thumbs: HashMap::new(),
+            favorite_only: false,
+        };
+        let id = app.prefs["selected"]
+            .as_str()
+            .unwrap_or("lantern-lake")
+            .to_owned();
+        app.select(&id);
+        if let Some(p) = path {
+            app.import(&p)
+        }
+        app
+    }
+    fn msg(&mut self, text: impl Into<String>) {
+        self.note = text.into();
+        self.until = Instant::now() + Duration::from_secs(5)
+    }
+    fn select(&mut self, id: &str) {
+        if self.s != self.initial {
+            self.pending = Some(id.into());
+            return;
+        }
+        let s = read(id).unwrap_or_else(|_| START["lantern-lake"].clone());
+        self.id = if self.items.iter().any(|(k, _)| k == id) {
+            id.into()
+        } else {
+            "lantern-lake".into()
+        };
+        self.s = s;
+        self.initial = self.s.clone();
+        self.idx = layers(&self.s).len().saturating_sub(1);
+        self.undo.clear();
+        self.redo.clear();
+        self.renderer = None;
+        self.err.clear();
+        self.last = V::Null;
+        self.t = 0.;
+        self.solo = false;
+        self.original = false;
+        self.playing = true;
+        self.section = 0;
+        self.prefs["selected"] = json!(self.id);
+        let _ = prefs(&self.prefs);
+    }
+    fn import(&mut self, path: &Path) {
+        match library_import(path) {
+            Ok(id) => {
+                self.items = list();
+                self.search.clear();
+                self.favorite_only = false;
+                self.select(&id);
+                self.msg("Saved to your local library")
+            }
+            Err(e) => self.msg(format!("Import failed · {e:#}")),
+        }
+    }
+    fn save(&mut self, copy: bool) -> Result<()> {
+        let replace = (!copy && !self.id.is_empty() && START.get(&self.id).is_none())
+            .then_some(self.id.as_str());
+        self.id = save_live(&self.s, replace)?;
+        self.initial = self.s.clone();
+        self.items = list();
+        self.prefs["selected"] = json!(self.id);
+        prefs(&self.prefs)?;
+        self.thumbs.remove(&self.id);
+        self.msg("Saved to your library");
+        Ok(())
+    }
+    fn playback(&mut self, cmd: &str) {
+        if cmd == "apply" && (self.s != self.initial || self.id.is_empty()) {
+            if let Err(e) = self.save(false) {
+                self.msg(format!("{e:#}"));
+                return;
+            }
+        }
+        match control_selected(cmd, &self.id, self.monitor.as_deref()) {
+            Ok(s) => {
+                self.status = s;
+                self.msg(if cmd == "apply" {
+                    "Wallpaper applied. Close Atmos to keep it running in the tray."
+                } else {
+                    "Playback updated"
+                })
+            }
+            Err(e) => self.msg(format!("{e:#}")),
+        }
+    }
+    fn restore(&mut self, redo: bool) {
+        let (a, b) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        if let Some(v) = a.pop() {
+            b.push(std::mem::replace(&mut self.s, v));
+            self.idx = self.idx.min(layers(&self.s).len());
+            self.original = false;
+            self.err.clear()
+        }
+    }
+    fn header(&mut self, ui: &mut Ui) {
+        ui.horizontal_centered(|ui| {
+            ui.image((self.logo.id(), vec2(28., 28.)));
+            ui.label(Text::new("Atmos").color(MINT).size(23.).strong());
+            ui.add_space(18.);
+            ui.selectable_value(&mut self.edit, false, "  Library  ");
+            ui.selectable_value(&mut self.edit, true, "  Studio  ");
+            if ui.button("Import").clicked() {
+                if let Some(p) = choose() {
+                    self.import(&p)
+                }
+            }
+            if ui.button("Settings").clicked() {
+                (self.startup, self.startup_error) = Startup::detect();
+                self.dialog = true
+            }
+            ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
+                if primary(
+                    ui,
+                    if self.s == self.initial {
+                        "Apply wallpaper"
+                    } else {
+                        "Save & apply"
+                    },
+                ) {
+                    self.playback("apply")
+                }
+                let displays = self.status["monitors"].as_array().into_iter().flatten();
+                let text = match self.monitor.as_deref() {
+                    None => "All monitors".to_string(),
+                    Some(key) => displays
+                        .clone()
+                        .find(|m| m["display_key"] == key)
+                        .map(|m| format!("Monitor {}", m["number"]))
+                        .unwrap_or_else(|| "Disconnected".into()),
+                };
+                e::ComboBox::from_id_salt("monitors")
+                    .selected_text(text)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.monitor, None, "All monitors");
+                        for m in displays {
+                            let n = &m["number"];
+                            let Some(key) = m["display_key"].as_str() else {
+                                ui.weak(format!("Monitor {n}    No unique ID"));
+                                continue;
+                            };
+                            ui.selectable_value(
+                                &mut self.monitor,
+                                Some(key.to_owned()),
+                                format!("Monitor {n}    {} × {}", m["width"], m["height"]),
+                            );
+                        }
+                        if ui.button("Identify displays").clicked() {
+                            identify()
+                        }
+                    });
+                if self.edit && ui.button("Save").clicked() {
+                    if let Err(e) = self.save(false) {
+                        self.msg(format!("{e:#}"))
+                    }
+                }
+            });
+        });
+    }
+    fn browser(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("Wallpapers");
+            ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
+                ui.toggle_value(&mut self.favorite_only, "★");
+            });
+        });
+        ui.add_space(6.);
+        ui.add(
+            e::TextEdit::singleline(&mut self.search)
+                .hint_text("Find a wallpaper")
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(6.);
+        let mut selected = None;
+        e::ScrollArea::vertical().show(ui, |ui| {
+            for custom in [true, false] {
+                let mut first = true;
+                for (id, s) in &self.items {
+                    let name = s["name"].as_str().unwrap_or("Scene");
+                    if START.get(id).is_some() == custom
+                        || !name.to_lowercase().contains(&self.search.to_lowercase())
+                        || self.favorite_only
+                            && !self.prefs["favorites"]
+                                .as_array()
+                                .is_some_and(|v| v.contains(&json!(id)))
+                    {
+                        continue;
+                    }
+                    if first {
+                        caption(ui, if custom { "My scenes" } else { "Included" });
+                        first = false
+                    }
+                    let (rect, r) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 53.), e::Sense::click());
+                    let p = ui.painter().clone();
+                    let active = self.id == *id;
+                    if active || r.hovered() {
+                        p.rect_filled(
+                            rect,
+                            7,
+                            if active {
+                                Color::from_rgb(30, 58, 55)
+                            } else {
+                                Color::from_rgb(40, 45, 55)
+                            },
+                        );
+                    }
+                    let thumb = e::Rect::from_min_size(rect.min + vec2(7., 7.), vec2(59., 39.));
+                    if ui.is_rect_visible(rect) && !self.thumbs.contains_key(id) {
+                        let texture = if active {
+                            None
+                        } else if let Some(key) = s["background"]["image"].as_str() {
+                            asset(key)
+                                .ok()
+                                .and_then(|p| bytes(&p).ok())
+                                .and_then(|data| decode(&data).ok())
+                                .map(|im| image::imageops::thumbnail(&im, 118, 78))
+                        } else if world(s).is_none() {
+                            Renderer::new(s, 176, 99)
+                                .and_then(|mut r| r.frame(s, 1.5).map(|o| o.read()))
+                                .ok()
+                                .and_then(|b| image::RgbaImage::from_raw(176, 99, b))
+                                .map(|v| image::imageops::thumbnail(&v, 118, 78))
+                        } else {
+                            None
+                        };
+                        unsafe { gl::BindFramebuffer(gl::FRAMEBUFFER, 0) }
+                        if let Some(im) = texture {
+                            self.thumbs.insert(
+                                id.clone(),
+                                ui.ctx().load_texture(
+                                    id,
+                                    e::ColorImage::from_rgba_unmultiplied([118, 78], &im),
+                                    Default::default(),
+                                ),
+                            );
+                        }
+                    }
+                    if let Some(tex) = self.thumbs.get(id) {
+                        e::Image::new(tex).corner_radius(5).paint_at(ui, thumb)
+                    } else {
+                        let colors = &s["background"]["colors"];
+                        let bg = colors[0]
+                            .as_str()
+                            .and_then(|k| Color::from_hex(k).ok())
+                            .unwrap_or(Color::from_rgb(46, 65, 79));
+                        p.rect_filled(thumb, 6, bg);
+                        p.text(
+                            thumb.center(),
+                            e::Align2::CENTER_CENTER,
+                            if world(s).is_some() { "3D" } else { "+" },
+                            e::FontId::proportional(15.),
+                            Color::WHITE,
+                        );
+                    }
+                    p.with_clip_rect(rect).text(
+                        rect.left_center() + vec2(77., -9.),
+                        e::Align2::LEFT_CENTER,
+                        name,
+                        e::FontId::proportional(14.),
+                        if active { MINT } else { Color::WHITE },
+                    );
+                    p.text(
+                        rect.left_center() + vec2(77., 10.),
+                        e::Align2::LEFT_CENTER,
+                        if world(s).is_some() {
+                            "3D scene"
+                        } else if moving(s) {
+                            "Animated"
+                        } else if clock_visible(s) {
+                            "Clock"
+                        } else {
+                            "Still"
+                        },
+                        e::FontId::proportional(11.),
+                        MUTED,
+                    );
+                    if r.on_hover_cursor(e::CursorIcon::PointingHand).clicked() {
+                        selected = Some(id.clone())
+                    }
+                }
+            }
+        });
+        if let Some(id) = selected {
+            self.select(&id)
+        }
+    }
+    fn stack(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("Layers");
+            ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
+                ui.menu_button("+ Add", |ui| {
+                    for kind in [
+                        "glow",
+                        "rain",
+                        "clouds",
+                        "fireflies",
+                        "snow",
+                        "birds",
+                        "petals",
+                        "trees",
+                        "stars",
+                        "glints",
+                        "hills",
+                        "waves",
+                        "orb",
+                        "text",
+                        "clock",
+                        "tint",
+                        "image",
+                        "cutout",
+                        "world",
+                    ] {
+                        if kind == "world" && world(&self.s).is_some() {
+                            continue;
+                        }
+                        if ui.button(title(kind)).clicked() {
+                            let mut new = json!({"type":kind});
+                            if kind == "image" || kind == "world" {
+                                let Some(p) = choose() else { return };
+                                match import(&p) {
+                                    Ok(s) if kind == "world" && world(&s).is_some() => {
+                                        new = s["layers"][0].clone();
+                                        if s["weather"].is_object() {
+                                            self.s["weather"] = s["weather"].clone()
+                                        }
+                                        self.s["aspect"] = s["aspect"].clone()
+                                    }
+                                    Ok(s)
+                                        if kind == "image"
+                                            && s["background"]["image"].is_string() =>
+                                    {
+                                        new["image"] = s["background"]["image"].clone()
+                                    }
+                                    _ => {
+                                        self.msg("Choose the matching image or GLB file");
+                                        return;
+                                    }
+                                }
+                            }
+                            if kind == "cutout" {
+                                new["points"] =
+                                    json!([[0.2, 0.6], [0.8, 0.6], [0.8, 0.9], [0.2, 0.9]])
+                            }
+                            let a = self.s["layers"].as_array_mut().unwrap();
+                            self.idx = if kind == "world" { 0 } else { a.len() };
+                            a.insert(self.idx, new);
+                            self.section = 0;
+                            ui.close_menu();
+                        }
+                    }
+                });
+            });
+        });
+        ui.add_space(8.);
+        let len = layers(&self.s).len();
+        e::ScrollArea::vertical()
+            .id_salt("stack")
+            .max_height((ui.available_height() - 190.).max(130.))
+            .show(ui, |ui| {
+                for i in (0..len).rev() {
+                    let l = &mut self.s["layers"][i];
+                    let name = l["label"]
+                        .as_str()
+                        .filter(|x| !x.is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| title(l["type"].as_str().unwrap_or("")));
+                    ui.push_id(i, |ui| {
+                        ui.horizontal(|ui| {
+                            let mut enabled = on(l, "visible");
+                            if ui
+                                .checkbox(&mut enabled, "")
+                                .on_hover_text("Show this layer")
+                                .changed()
+                            {
+                                l["visible"] = json!(enabled)
+                            }
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 32.],
+                                    e::Button::new(name).selected(self.idx == i).truncate(),
+                                )
+                                .clicked()
+                            {
+                                self.idx = i;
+                                self.section = 0
+                            }
+                        });
+                    });
+                }
+                if ui.selectable_label(self.idx == len, "Background").clicked() {
+                    self.idx = len;
+                    self.solo = false
+                }
+            });
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(self.idx + 1 < len, e::Button::new("↑"))
+                .on_hover_text("Move forward")
+                .clicked()
+            {
+                self.s["layers"]
+                    .as_array_mut()
+                    .unwrap()
+                    .swap(self.idx, self.idx + 1);
+                self.idx += 1
+            }
+            if ui
+                .add_enabled(self.idx > 0 && self.idx < len, e::Button::new("↓"))
+                .on_hover_text("Move backward")
+                .clicked()
+            {
+                self.s["layers"]
+                    .as_array_mut()
+                    .unwrap()
+                    .swap(self.idx, self.idx - 1);
+                self.idx -= 1
+            }
+            if self.idx < len {
+                ui.toggle_value(&mut self.solo, "Solo");
+                if ui.button("Delete").clicked() {
+                    self.s["layers"].as_array_mut().unwrap().remove(self.idx);
+                    self.idx = self.idx.saturating_sub(1);
+                    self.solo = false
+                }
+            }
+        });
+        if self.idx < len
+            && !matches!(
+                self.s["layers"][self.idx]["type"].as_str(),
+                Some("world" | "program")
+            )
+            && ui.button("Duplicate layer").clicked()
+        {
+            let a = self.s["layers"].as_array_mut().unwrap();
+            a.insert(self.idx + 1, a[self.idx].clone());
+            self.idx += 1
+        }
+        ui.add_space(10.);
+        caption(ui, "Scene");
+        if ui.button("Edit scene JSON").clicked() {
+            self.code = serde_json::to_string_pretty(&self.s).ok()
+        }
+        if ui.button("Save as a new copy").clicked() {
+            if let Err(e) = self.save(true) {
+                self.msg(format!("{e:#}"))
+            }
+        }
+        if !self.id.is_empty() && self.s == self.initial && START.get(&self.id).is_none() {
+            ui.menu_button("Remove from library", |ui| {
+                ui.label("Remove this saved scene?");
+                ui.label("The original file will be kept.");
+                if ui.button("Remove scene").clicked() {
+                    let active = self.status["monitors"]
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|x| x["id"] == self.id));
+                    if active {
+                        self.msg("Stop this wallpaper first")
+                    } else if let Err(e) =
+                        scene_path(&self.id).and_then(|p| Ok(std::fs::remove_file(p)?))
+                    {
+                        self.msg(e.to_string())
+                    } else {
+                        self.items = list();
+                        self.select("lantern-lake");
+                    }
+                    ui.close_menu();
+                }
+            });
+        }
+        if ui.button("New scene").clicked() {
+            if self.s != self.initial {
+                self.msg("Save or reset your edits first")
+            } else {
+                self.id.clear();
+                self.s = json!({"name":"Untitled","aspect":16./9.,"background":{"colors":["#112338","#54798a"]},"layers":[]});
+                self.idx = 0;
+                self.initial = V::Null;
+                self.undo.clear();
+                self.redo.clear();
+                self.renderer = None;
+                self.solo = false
+            }
+        }
+    }
+    fn inspect(&mut self, ui: &mut Ui) {
+        let idx = if self.edit {
+            self.idx
+        } else {
+            layers(&self.s)
+                .iter()
+                .position(|l| l["type"] == "world")
+                .unwrap_or(self.idx)
+        };
+        let count = layers(&self.s).len();
+        let model = self.renderer.as_ref().and_then(|r| r.model.as_ref());
+        let rig = model.is_some_and(|m| m.rig.is_some());
+        let is_world = idx < count && self.s["layers"][idx]["type"] == "world";
+        ui.heading(if !self.edit {
+            "Quick controls"
+        } else {
+            "Inspector"
+        });
+        ui.add_space(8.);
+        if !self.edit && !is_world {
+            caption(ui, "Visibility");
+            for l in self.s["layers"].as_array_mut().unwrap().iter_mut().rev() {
+                let name = l["label"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| title(l["type"].as_str().unwrap()));
+                toggle(ui, l, "visible", &name);
+            }
+            if count == 0 {
+                ui.label("Open Studio to add layers.");
+            }
+        } else if idx >= count {
+            let bg = &mut self.s["background"];
+            caption(ui, "Background");
+            if let Some(c) = bg.get_mut("colors").and_then(V::as_array_mut) {
+                ui.horizontal(|ui| {
+                    for color in c.iter_mut() {
+                        tint(ui, color)
+                    }
+                    if c.len() == 2 {
+                        if ui.button("+ Stop").clicked() {
+                            c.insert(1, json!("#6787a4"))
+                        }
+                    } else if ui.button("− Stop").clicked() {
+                        c.remove(1);
+                    }
+                });
+                parameter(
+                    ui,
+                    bg,
+                    "angle",
+                    &json!({"minimum":0,"maximum":360,"default":90}),
+                );
+            } else if ui.button("Use a gradient").clicked() {
+                *bg = json!({"colors":["#253351","#0a1726"]})
+            }
+            if ui.button("Choose background photo").clicked() {
+                if let Some(p) = choose() {
+                    match import(&p) {
+                        Ok(v) if v["background"]["image"].is_string() => {
+                            *bg = v["background"].clone();
+                            if count == 0 {
+                                self.s["aspect"] = v["aspect"].clone();
+                            }
+                        }
+                        _ => {
+                            self.msg("Choose a photo");
+                            return;
+                        }
+                    }
+                }
+            }
+        } else {
+            let l = &mut self.s["layers"][idx];
+            let kind = l["type"].as_str().unwrap_or("").to_string();
+            if let Some(spec) = fields(&kind) {
+                if is_world {
+                    if self.edit {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.selectable_value(&mut self.section, 0, "Effects");
+                            ui.selectable_value(&mut self.section, 1, "Tuning");
+                            if !rig {
+                                ui.selectable_value(&mut self.section, 2, "Objects");
+                            } else {
+                                ui.selectable_value(&mut self.section, 3, "Looks");
+                            }
+                        });
+                    }
+                    if self.section == 0 || !self.edit {
+                        caption(ui, if rig { "Simulation" } else { "3D environment" });
+                        for &k in if rig { &EFFECTS[..] } else { &WORLD[..] } {
+                            let name = if rig {
+                                title(k)
+                            } else {
+                                match k {
+                                    "lights" => "Scene lights".into(),
+                                    "fireflies" => "Fireflies".into(),
+                                    "water" => "Water ripples".into(),
+                                    _ => title(k),
+                                }
+                            };
+                            toggle(ui, l, k, &name)
+                        }
+                    } else if self.section == 3 && rig {
+                        caption(ui, "Weather presets");
+                        ui.label(Text::new("Try a starting point, then fine-tune it. Undo restores the previous settings.").size(12.).color(MUTED));
+                        for (name, rain, humidity, wind, gust, lights, mist) in [
+                            ("Clear after rain", 0., 0.30, 0.07, 0.25, 0.82, false),
+                            ("Light drizzle", 0.43, 0.63, 0.12, 0.42, 0.93, true),
+                            ("Passing storm", 1.65, 0.89, -0.48, 0.96, 1.15, true),
+                            ("Parked at night", 0., 0.78, 0.16, 0.53, 0., true),
+                        ] {
+                            if ui
+                                .add_sized([ui.available_width(), 32.], e::Button::new(name))
+                                .clicked()
+                            {
+                                l["rain"] = json!(rain > 0.);
+                                l["density"] = json!(if rain > 0. { rain } else { 1. });
+                                l["clouds"] = json!(humidity > 0.4);
+                                l["humidity"] = json!(humidity);
+                                l["lights"] = json!(lights > 0.);
+                                l["headlight_power"] = json!(if lights > 0. { lights } else { 1. });
+                                l["fog"] = json!(mist);
+                                l["exhaust"] = json!(lights > 0.);
+                                self.s["weather"]["wind"] = json!(wind);
+                                self.s["weather"]["gusts"] = json!(gust);
+                                return;
+                            }
+                        }
+                    } else if self.section == 1 || rig {
+                        for (name, keys) in if rig {
+                            [
+                                ("Atmosphere", &["density", "humidity", "idle"][..]),
+                                ("Lighting", &["headlight_power", "streetlight_power"][..]),
+                            ]
+                        } else {
+                            [
+                                ("Perspective", &["camera", "yaw", "pitch", "zoom"][..]),
+                                ("Sun and weather", &["sun", "elevation", "density"][..]),
+                            ]
+                        } {
+                            caption(ui, name);
+                            for &k in keys {
+                                parameter(ui, l, k, &spec[k]);
+                            }
+                        }
+                        caption(ui, "Layer");
+                        for k in ["opacity", "speed", "label"] {
+                            parameter(ui, l, k, &spec[k])
+                        }
+                    } else if let Some(m) = model {
+                        caption(ui, "Object motion");
+                        for (i, node) in &m.nodes {
+                            ui.push_id(i, |ui| {
+                                ui.label(Text::new(format!("{i}   {}", node.name)).size(13.));
+                                let key = i.to_string();
+                                let current =
+                                    l["objects"][&key].as_str().unwrap_or(&node.mode).to_owned();
+                                e::ComboBox::from_id_salt("behavior")
+                                    .selected_text(title(&current))
+                                    .show_ui(ui, |ui| {
+                                        for mode in MODES {
+                                            if ui
+                                                .selectable_label(mode == current, title(mode))
+                                                .clicked()
+                                            {
+                                                l["objects"][&key] = json!(mode)
+                                            }
+                                        }
+                                    });
+                            });
+                        }
+                    }
+                } else {
+                    caption(ui, &title(&kind));
+                    for k in [
+                        "label", "text", "format", "color", "shadow", "opacity", "size", "x", "y",
+                        "width", "height", "speed", "count", "coverage", "flex", "ground",
+                        "splashes",
+                    ] {
+                        if !spec[k].is_null() {
+                            parameter(ui, l, k, &spec[k])
+                        }
+                    }
+                    if kind == "cutout" {
+                        ui.label("Drag the handles in the preview to trace your mask.");
+                        if let Some(v) = l.get_mut("points").and_then(V::as_array_mut) {
+                            ui.horizontal(|ui| {
+                                if v.len() < 256 && ui.button("+ Point").clicked() {
+                                    v.push(json!([0.5, 0.5]))
+                                }
+                                if v.len() > 3 && ui.button("− Point").clicked() {
+                                    v.pop();
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        ui.add_space(12.);
+        ui.separator();
+        caption(ui, "Weather");
+        let mut weather = self.s.get("weather").cloned().unwrap_or(json!({}));
+        let prior = weather.clone();
+        for k in ["wind", "gusts", "seed"] {
+            parameter(
+                ui,
+                &mut weather,
+                k,
+                &SCHEMA["properties"]["weather"]["properties"][k],
+            );
+        }
+        if weather != prior {
+            self.s["weather"] = weather;
+        }
+        if self.edit {
+            ui.separator();
+            caption(ui, "Canvas");
+            ui.horizontal_wrapped(|ui| {
+                for (a, b) in [(16, 9), (21, 9), (16, 10), (9, 16)] {
+                    if ui.button(format!("{a}∶{b}")).clicked() {
+                        self.s["aspect"] = json!(a as f64 / b as f64)
+                    }
+                }
+            });
+            if rig {
+                ui.label(
+                    Text::new("Fixed Blender camera. Changing the canvas can crop the image.")
+                        .size(12.)
+                        .color(MUTED),
+                );
+            }
+        }
+    }
+    fn draw_preview(
+        &mut self,
+        frame: &mut eframe::Frame,
+        ctx: &e::Context,
+        to_show: &V,
+    ) -> Result<e::TextureId> {
+        let aspect = n(to_show, "aspect", 16. / 9.);
+        let w = (1152f32.min(800. * aspect)).round() as i32;
+        let h = (w as f32 / aspect).round() as i32;
+        let changed = self.last != *to_show;
+        let rebuild = self.renderer.is_none()
+            || self.last["aspect"] != to_show["aspect"]
+            || world(&self.last).map(|l| &l["model"]) != world(to_show).map(|l| &l["model"]);
+        if rebuild {
+            self.renderer = None;
+            self.renderer = Some(Renderer::new(to_show, w, h)?);
+        }
+        let r = self.renderer.as_mut().unwrap();
+        let now = Instant::now();
+        let elapsed = (now - self.last_frame).as_secs_f64();
+        let fps = self.prefs["fps"].as_f64().unwrap_or(24.).clamp(1., 60.);
+        let running = self.playing && moving(to_show);
+        if running {
+            ctx.request_repaint_after(Duration::from_secs_f64((1. / fps - elapsed).max(0.001)))
+        }
+        let clock_only = self.playing && !running && clock_visible(to_show);
+        let tick = clock_only && now >= self.clock_due;
+        if clock_only {
+            if tick || changed || rebuild {
+                self.clock_due = now + until_next_minute();
+            }
+            ctx.request_repaint_after(self.clock_due.saturating_duration_since(now));
+        }
+        if changed
+            || tick
+            || rebuild
+            || self.texture.is_none()
+            || running && elapsed >= 1. / fps - 0.002
+        {
+            if running && !rebuild {
+                self.t += elapsed.min(0.2) * self.rate;
+            }
+            self.last_frame = now;
+            let output = r.frame(to_show, self.t)?;
+            if self.texture.is_none() {
+                unsafe {
+                    let mut tex = 0;
+                    gl::GenTextures(1, &mut tex);
+                    crate::gpu::bind(0, tex);
+                    crate::gpu::filter(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::LINEAR);
+                    crate::gpu::filter(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::LINEAR);
+                    crate::gpu::clamp();
+                    let id = frame.register_native_glow_texture(glow::NativeTexture(
+                        std::num::NonZeroU32::new(tex).context("Preview texture")?,
+                    ));
+                    self.texture = Some((id, tex));
+                }
+            }
+            unsafe {
+                crate::gpu::bind(0, self.texture.unwrap().1);
+                gl::BindFramebuffer(gl::READ_FRAMEBUFFER, output.fbo);
+                if rebuild {
+                    gl::TexImage2D(
+                        gl::TEXTURE_2D,
+                        0,
+                        gl::SRGB8_ALPHA8 as _,
+                        w,
+                        h,
+                        0,
+                        gl::RGBA,
+                        gl::UNSIGNED_BYTE,
+                        std::ptr::null(),
+                    );
+                }
+                gl::CopyTexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+                gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
+            }
+            if !self.thumbs.contains_key(&self.id) && !self.id.is_empty() {
+                let im = image::RgbaImage::from_raw(w as _, h as _, output.read()).unwrap();
+                let small = image::imageops::thumbnail(&im, 118, 78);
+                self.thumbs.insert(
+                    self.id.clone(),
+                    ctx.load_texture(
+                        &self.id,
+                        e::ColorImage::from_rgba_unmultiplied([118, 78], &small),
+                        Default::default(),
+                    ),
+                );
+                unsafe { gl::BindFramebuffer(gl::FRAMEBUFFER, 0) }
+            }
+            self.last = to_show.clone();
+        }
+        Ok(self.texture.unwrap().0)
+    }
+    fn canvas(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if !self.full {
+            ui.horizontal(|ui| {
+                let name = self.s["name"].as_str().unwrap_or_default();
+                if self.edit {
+                    let mut value = name.to_owned();
+                    if ui
+                        .add(
+                            e::TextEdit::singleline(&mut value)
+                                .font(e::TextStyle::Heading)
+                                .desired_width((ui.available_width() - 225.).max(120.))
+                                .char_limit(72),
+                        )
+                        .changed()
+                    {
+                        self.s["name"] = json!(value)
+                    }
+                } else {
+                    ui.label(Text::new(name).size(23.).strong());
+                }
+                ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
+                    if self.edit {
+                        if ui
+                            .add_enabled(!self.redo.is_empty(), e::Button::new("Redo"))
+                            .clicked()
+                        {
+                            self.restore(true)
+                        }
+                        if ui
+                            .add_enabled(!self.undo.is_empty(), e::Button::new("Undo"))
+                            .clicked()
+                        {
+                            self.restore(false)
+                        }
+                    } else {
+                        let mut likes = self.prefs["favorites"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                        let id = json!(self.id);
+                        if ui
+                            .button(if likes.contains(&id) {
+                                "★ Favorite"
+                            } else {
+                                "☆ Favorite"
+                            })
+                            .clicked()
+                        {
+                            if likes.contains(&id) {
+                                likes.retain(|v| v != &id)
+                            } else {
+                                likes.push(id)
+                            }
+                            self.prefs["favorites"] = json!(likes);
+                            let _ = prefs(&self.prefs);
+                        }
+                    }
+                });
+            });
+            ui.add_space(9.);
+        }
+        let mut view = if self.original && !self.initial.is_null() {
+            self.initial.clone()
+        } else {
+            self.s.clone()
+        };
+        if self.solo && self.edit && !self.original {
+            for (i, l) in view["layers"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .enumerate()
+            {
+                l["visible"] = json!(i == self.idx)
+            }
+        }
+        let ar = n(&view, "aspect", 16. / 9.);
+        let width = ui
+            .available_width()
+            .min((ui.available_height() - if self.full { 48. } else { 128. }).max(120.) * ar);
+        let (rect, resp) = ui.allocate_exact_size(
+            vec2(ui.available_width(), width / ar),
+            e::Sense::click_and_drag(),
+        );
+        let rect = e::Rect::from_center_size(rect.center(), vec2(width, width / ar));
+        let p = ui.painter().clone();
+        if view != self.last {
+            self.err.clear()
+        }
+        if self.err.is_empty() {
+            match self.draw_preview(frame, ui.ctx(), &view) {
+                Ok(id) => {
+                    p.image(
+                        id,
+                        rect,
+                        e::Rect::from_min_max(e::Pos2::ZERO, e::pos2(1., 1.)),
+                        Color::WHITE,
+                    );
+                }
+                Err(e) => {
+                    self.err = format!("{e:#}");
+                    self.last = view.clone();
+                    unsafe { gl::BindFramebuffer(gl::FRAMEBUFFER, 0) }
+                }
+            }
+        }
+        if !self.err.is_empty() {
+            ui.colored_label(Color::LIGHT_RED, &self.err);
+        }
+        if self.grid {
+            for i in 1..10 {
+                let f = i as f32 / 10.;
+                for (a, b) in [(vec2(f, 0.), vec2(f, 1.)), (vec2(0., f), vec2(1., f))] {
+                    p.line_segment(
+                        [rect.min + a * rect.size(), rect.min + b * rect.size()],
+                        (1., MINT.gamma_multiply(0.45)),
+                    );
+                }
+            }
+        }
+        if self.edit && !self.original && self.idx < layers(&self.s).len() {
+            let l = &mut self.s["layers"][self.idx];
+            if let Some(spec) = fields(l["type"].as_str().unwrap_or("")) {
+                if let Some(points) = l.get_mut("points").and_then(V::as_array_mut) {
+                    for (i, pt) in points.iter_mut().enumerate() {
+                        let pos = rect.min
+                            + rect.size()
+                                * vec2(
+                                    pt[0].as_f64().unwrap_or(0.) as _,
+                                    pt[1].as_f64().unwrap_or(0.) as _,
+                                );
+                        p.circle_filled(pos, 5., MINT);
+                        let r = ui.interact(
+                            e::Rect::from_center_size(pos, vec2(20., 20.)),
+                            ui.id().with(i),
+                            e::Sense::drag(),
+                        );
+                        if r.dragged() {
+                            if let Some(px) = r.interact_pointer_pos() {
+                                let v = (px - rect.min) / rect.size();
+                                *pt = json!([v.x.clamp(0., 1.), v.y.clamp(0., 1.)]);
+                            }
+                        }
+                    }
+                } else if spec.get("x").is_some() && spec.get("y").is_some() {
+                    let pos = rect.min + rect.size() * vec2(n(l, "x", 0.5), n(l, "y", 0.5));
+                    p.circle_stroke(pos, 6., (1.5, MINT));
+                    if let Some(px) = resp.interact_pointer_pos().filter(|p| rect.contains(*p)) {
+                        let v = (px - rect.min) / rect.size();
+                        l["x"] = json!(v.x);
+                        l["y"] = json!(v.y);
+                    }
+                }
+            }
+        }
+        ui.add_space(7.);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button(if self.playing { "Pause" } else { "Play" })
+                .clicked()
+            {
+                self.playing = !self.playing;
+                self.last_frame = Instant::now()
+            }
+            if ui.button("↺").on_hover_text("Restart simulation").clicked() {
+                self.t = 0.;
+                self.last = V::Null;
+            }
+            ui.label(
+                Text::new(format!("{:02}:{:04.1}", self.t as u64 / 60, self.t % 60.))
+                    .monospace()
+                    .color(MINT),
+            );
+            e::ComboBox::from_id_salt("speed")
+                .width(65.)
+                .selected_text(format!("{}×", self.rate))
+                .show_ui(ui, |ui| {
+                    for v in [0.25, 0.5, 1., 2.] {
+                        ui.selectable_value(&mut self.rate, v, format!("{v}×"));
+                    }
+                });
+            if self.edit {
+                ui.toggle_value(&mut self.grid, "Grid");
+                ui.add_enabled_ui(!self.initial.is_null(), |ui| {
+                    ui.toggle_value(&mut self.original, "Original");
+                });
+            }
+            if ui
+                .button(if self.full { "Exit preview" } else { "Expand" })
+                .clicked()
+            {
+                self.full = !self.full
+            }
+        });
+        if !self.full {
+            if self.edit {
+                let mut time = self.t.min(30.);
+                ui.spacing_mut().slider_width = ui.available_width();
+                if ui
+                    .add(e::Slider::new(&mut time, 0.0..=30.0).show_value(false))
+                    .on_hover_text("Scrub the first 30 seconds. Playback continues indefinitely.")
+                    .changed()
+                {
+                    self.playing = false;
+                    self.t = time;
+                    self.last = V::Null;
+                }
+            } else {
+                ui.add_space(12.);
+            }
+            ui.horizontal_wrapped(|ui| {
+                if self.s != self.initial {
+                    if !self.edit && ui.button("Save changes").clicked() {
+                        if let Err(e) = self.save(false) {
+                            self.msg(format!("{e:#}"))
+                        }
+                    }
+                    if ui.button("Reset edits").clicked() {
+                        if self.initial.is_null() {
+                            self.s = V::Null;
+                            self.select("lantern-lake")
+                        } else {
+                            self.s = self.initial.clone();
+                            self.idx = 0;
+                            self.solo = false
+                        }
+                    }
+                }
+                if self.edit && ui.button("Export PNG").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name("Atmos.png")
+                        .save_file()
+                    {
+                        match crate::commands::render(
+                            &view,
+                            (2560. * ar).min(2560.).round() as _,
+                            (2560. / ar).min(2560.).round() as _,
+                            self.t,
+                            false,
+                        )
+                        .and_then(|png| Ok(std::fs::write(path, png)?))
+                        {
+                            Ok(()) => self.msg("Exported PNG"),
+                            Err(e) => self.msg(format!("{e:#}")),
+                        }
+                    }
+                }
+                if !self.edit && ui.button("Customize in Studio").clicked() {
+                    self.edit = true
+                }
+            });
+        }
+    }
+    fn display_settings(&mut self, ui: &mut Ui) {
+        caption(ui, "Wallpaper framing");
+        ui.label(
+            Text::new("Fit shows the whole scene. Fill crops the edges to cover the screen.")
+                .color(MUTED)
+                .size(12.),
+        );
+        e::ScrollArea::vertical()
+            .id_salt("display-settings")
+            .max_height(218.)
+            .show(ui, |ui| {
+                for d in self.status["monitors"].as_array().into_iter().flatten() {
+                    let Some(key) = d["display_key"].as_str() else {
+                        continue;
+                    };
+                    ui.push_id(key, |ui| {
+                        ui.label(format!(
+                            "Monitor {}   ·   {} × {}   ·   {}",
+                            d["number"],
+                            d["width"],
+                            d["height"],
+                            d["state"].as_str().unwrap_or("idle")
+                        ));
+                        let mut framing =
+                            crate::framing::Framing::from_settings(&self.prefs["framing"][key]);
+                        let before = framing;
+                        ui.horizontal(|ui| {
+                            if ui.selectable_label(!framing.fill, "Fit").clicked() {
+                                framing.fill = false;
+                                framing.zoom = 100;
+                            }
+                            if ui.selectable_label(framing.fill, "Fill").clicked() {
+                                framing.fill = true;
+                                framing.zoom = 100;
+                            }
+                            ui.label("Zoom");
+                            ui.add(e::Slider::new(&mut framing.zoom, 50..=150).suffix("%"));
+                            if ui.button("Reset").clicked() {
+                                framing = Default::default();
+                            }
+                        });
+                        if framing != before {
+                            if !self.prefs["framing"].is_object() {
+                                self.prefs["framing"] = json!({});
+                            }
+                            self.prefs["framing"][key] =
+                                json!({"fill":framing.fill,"zoom":framing.zoom});
+                        }
+                    });
+                }
+            });
+    }
+    fn settings_panel(&mut self, ui: &mut Ui) {
+        ui.set_width(385.);
+        let old = self.prefs.clone();
+        caption(ui, "Startup");
+        let mut target = self.startup;
+        if switch_clicked(ui, "Start Atmos with Windows", self.startup != Startup::Off) {
+            target = if self.startup == Startup::Off {
+                Startup::Normal
+            } else {
+                Startup::Off
+            };
+        }
+        if self.startup != Startup::Off {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut target, Startup::Normal, "Normal");
+                ui.selectable_value(&mut target, Startup::Fast, "Fast");
+            });
+            let description = if self.startup == Startup::Fast {
+                "Task Scheduler starts Atmos at sign-in, including on battery. Atmos waits for the desktop."
+            } else {
+                "Windows launches Atmos from the Startup folder. Choose Fast to use Task Scheduler at sign-in."
+            };
+            ui.label(Text::new(description).size(12.).color(MUTED));
+        }
+        if target != self.startup {
+            match self.startup.switch(target) {
+                Ok(()) => {
+                    self.startup = target;
+                    self.startup_error = None;
+                }
+                Err(err) => {
+                    self.startup = Startup::detect().0;
+                    self.startup_error = Some(format!("{err:#}"));
+                }
+            }
+        }
+        if let Some(error) = &self.startup_error {
+            ui.label(
+                Text::new(error)
+                    .size(12.)
+                    .color(Color::from_rgb(255, 178, 129)),
+            );
+        }
+        if self.startup != Startup::Off {
+            toggle(
+                ui,
+                &mut self.prefs,
+                "start_in_tray",
+                "Start in the system tray",
+            );
+            ui.label(Text::new("Restores each monitor’s last wallpaper at sign-in. With no wallpaper assigned, the library opens.").size(12.).color(MUTED));
+        }
+        caption(ui, "Playback");
+        ui.horizontal(|ui| {
+            ui.label("Frame limit");
+            for fps in [10, 15, 24, 30, 45, 60] {
+                if ui
+                    .selectable_label(
+                        self.prefs["fps"].as_u64().unwrap_or(24) == fps,
+                        format!("{fps}"),
+                    )
+                    .clicked()
+                {
+                    self.prefs["fps"] = json!(fps)
+                }
+            }
+        });
+        toggle(
+            ui,
+            &mut self.prefs,
+            "auto_pause",
+            "Pause when a display is covered",
+        );
+        self.display_settings(ui);
+        if self.prefs != old {
+            match prefs(&self.prefs).and_then(|_| control("configure", "", None)) {
+                Ok(status) => self.status = status,
+                Err(err) => self.msg(format!("Settings · {err:#}")),
+            }
+        }
+        caption(ui, "Desktop");
+        ui.horizontal(|ui| {
+            for cmd in ["pause", "resume", "stop"] {
+                if ui.button(title(cmd)).clicked() {
+                    self.playback(cmd)
+                }
+            }
+        });
+        if ui.button("Create or refresh desktop shortcut").clicked() {
+            match create_shortcut() {
+                Ok(()) => self.msg("Desktop shortcut ready"),
+                Err(e) => self.msg(e.to_string()),
+            }
+        }
+        caption(ui, "Agent tools");
+        if ui.button("Copy MCP configuration").clicked() {
+            if let Ok(path) = std::env::current_exe() {
+                ui.ctx().copy_text(json!({"mcpServers":{"atmos":{"command":path.with_file_name("atmos-cli.exe"),"args":["mcp"]}}}).to_string());
+                self.msg("Copied MCP configuration")
+            }
+        }
+        ui.label(
+            Text::new(concat!(
+                "Atmos ",
+                env!("CARGO_PKG_VERSION"),
+                "   /   Rust preview"
+            ))
+            .color(MUTED),
+        );
+    }
+    fn dialogs(&mut self, ctx: &e::Context) {
+        let mut dialog = self.dialog;
+        if dialog {
+            e::Window::new("Atmos settings")
+                .open(&mut dialog)
+                .resizable(false)
+                .collapsible(false)
+                .vscroll(true)
+                .default_height(720.)
+                .max_height((ctx.screen_rect().height() - 85.).max(280.))
+                .show(ctx, |ui| {
+                    self.settings_panel(ui);
+                });
+            self.dialog = dialog;
+        }
+        let mut close = false;
+        if let Some(code) = &mut self.code {
+            let mut error = None;
+            e::Window::new("Scene JSON")
+                .default_width(580.)
+                .show(ctx, |ui| {
+                    e::ScrollArea::vertical().max_height(420.).show(ui, |ui| {
+                        ui.add(
+                            e::TextEdit::multiline(code)
+                                .code_editor()
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            close = true
+                        }
+                        if primary(ui, "Update preview") {
+                            match serde_json::from_str::<V>(code)
+                                .map_err(anyhow::Error::from)
+                                .and_then(|s| {
+                                    validate(&s)?;
+                                    Ok(s)
+                                }) {
+                                Ok(v) => {
+                                    self.s = v;
+                                    self.idx = 0;
+                                    close = true
+                                }
+                                Err(e) => error = Some(format!("{e:#}")),
+                            }
+                        }
+                    });
+                });
+            if let Some(e) = error {
+                self.msg(e)
+            }
+        }
+        if close {
+            self.code = None
+        }
+        if self.pending.is_some() || self.closing {
+            e::Window::new("Unsaved changes")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(e::Align2::CENTER_CENTER, vec2(0., 0.))
+                .show(ctx, |ui| {
+                    ui.label("Save your edits before leaving this wallpaper?");
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.pending = None;
+                            self.closing = false;
+                        }
+                        let discard = ui.button("Discard").clicked();
+                        let save = primary(ui, "Save");
+                        if save || discard {
+                            if save {
+                                if let Err(e) = self.save(false) {
+                                    self.msg(e.to_string());
+                                    return;
+                                }
+                            }
+                            if self.closing {
+                                self.allow_close = true;
+                                ctx.send_viewport_cmd(e::ViewportCommand::Close)
+                            } else if let Some(id) = self.pending.take() {
+                                self.s = self.initial.clone();
+                                self.select(&id)
+                            }
+                        }
+                    });
+                });
+        }
+    }
+}
+impl eframe::App for Studio {
+    fn update(&mut self, ctx: &e::Context, frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.allow_close
+            && self.s != self.initial
+        {
+            ctx.send_viewport_cmd(e::ViewportCommand::CancelClose);
+            self.closing = true
+        }
+        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+            self.renderer = None;
+            ctx.request_repaint_after(Duration::from_millis(500));
+            return;
+        }
+        if self.next_status <= Instant::now() {
+            unsafe { mark_editor() };
+            self.next_status = Instant::now() + Duration::from_secs(3);
+            if let Ok(v) = control("status", "", None) {
+                self.status = v
+            }
+            if self.s == self.initial && ctx.input(|i| i.focused) {
+                let items = list();
+                if items != self.items {
+                    self.items = items;
+                    let id = self.id.clone();
+                    self.select(&id);
+                }
+            }
+        }
+        if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
+        {
+            self.import(&path)
+        }
+        if ctx.input(|i| i.key_pressed(e::Key::F11)) {
+            self.full = !self.full
+        }
+        if ctx.input(|i| i.key_pressed(e::Key::Escape)) {
+            self.full = false;
+            self.dialog = false
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(e::Key::S)) && self.code.is_none() {
+            if let Err(e) = self.save(false) {
+                self.msg(format!("{e:#}"))
+            }
+        }
+        let old = self.s.clone();
+        let initial = self.initial.clone();
+        let old_id = self.id.clone();
+        let undo_len = self.undo.len();
+        let redo_len = self.redo.len();
+        if !self.full {
+            let shell = e::Frame::new().fill(SURFACE).inner_margin(16);
+            e::TopBottomPanel::top("top")
+                .exact_height(67.)
+                .frame(shell)
+                .show(ctx, |ui| self.header(ui));
+            e::TopBottomPanel::bottom("status")
+                .exact_height(36.)
+                .frame(
+                    e::Frame::new()
+                        .fill(SURFACE)
+                        .inner_margin(e::Margin::symmetric(17, 8)),
+                )
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        let message = if self.until > Instant::now() {
+                            self.note.as_str()
+                        } else if self.s != self.initial {
+                            "Unsaved changes"
+                        } else {
+                            "Drop a GLB or photo here to import"
+                        };
+                        ui.label(
+                            Text::new(message)
+                                .color(if self.until > Instant::now() {
+                                    MINT
+                                } else {
+                                    MUTED
+                                })
+                                .size(12.),
+                        );
+                        ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
+                            let state = self.status["state"]
+                                .as_str()
+                                .unwrap_or("stopped")
+                                .to_owned();
+                            if state != "stopped" {
+                                for cmd in
+                                    ["stop", if state == "paused" { "resume" } else { "pause" }]
+                                {
+                                    if ui.small_button(title(cmd)).clicked() {
+                                        self.playback(cmd)
+                                    }
+                                }
+                            }
+                            ui.label(
+                                Text::new(format!("Desktop   ·   {state}"))
+                                    .size(12.)
+                                    .color(MUTED),
+                            );
+                        });
+                    });
+                });
+            e::SidePanel::left("library")
+                .resizable(true)
+                .width_range(196.0..=325.)
+                .default_width(234.)
+                .frame(shell)
+                .show(ctx, |ui| {
+                    if self.edit {
+                        self.stack(ui)
+                    } else {
+                        self.browser(ui)
+                    }
+                });
+            e::SidePanel::right("inspector")
+                .resizable(true)
+                .width_range(243.0..=370.)
+                .default_width(276.)
+                .frame(shell)
+                .show(ctx, |ui| {
+                    e::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.inspect(ui));
+                });
+        }
+        e::CentralPanel::default()
+            .frame(
+                e::Frame::new()
+                    .fill(BASE)
+                    .inner_margin(if self.full { 6 } else { 21 }),
+            )
+            .show(ctx, |ui| self.canvas(ui, frame));
+        self.dialogs(ctx);
+
+        if self.s != old
+            && self.initial == initial
+            && old_id == self.id
+            && self.undo.len() == undo_len
+            && self.redo.len() == redo_len
+        {
+            if !self.group {
+                self.undo.push(old);
+                if self.undo.len() > 80 {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+            }
+            self.group = ctx.input(|i| i.pointer.primary_down());
+            ctx.request_repaint();
+        }
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            self.group = false
+        }
+        ctx.request_repaint_after(Duration::from_secs(2));
+    }
+    fn on_exit(&mut self, _: Option<&glow::Context>) {
+        self.renderer = None;
+    }
+}
+pub fn run(path: Option<PathBuf>) -> Result<()> {
+    let pixels = image::load_from_memory(include_bytes!(concat!(env!("OUT_DIR"), "/atmos.png")))?
+        .into_rgba8();
+    let logo = image::imageops::thumbnail(&pixels, 56, 56);
+    let icon = e::IconData {
+        width: pixels.width(),
+        height: pixels.height(),
+        rgba: pixels.into_raw(),
+    };
+    let options = eframe::NativeOptions {
+        viewport: e::ViewportBuilder::default()
+            .with_title("Atmos")
+            .with_icon(icon)
+            .with_inner_size([1330., 850.])
+            .with_min_inner_size([995., 650.])
+            .with_drag_and_drop(true),
+        renderer: eframe::Renderer::Glow,
+        vsync: true,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Atmos",
+        options,
+        Box::new(move |cc| {
+            crate::context::load();
+            crate::context::check()?;
+            let mut fonts = e::FontDefinitions::default();
+            fonts.font_data.insert(
+                "Inter".into(),
+                e::FontData::from_static(include_bytes!("../../assets/fonts/Inter.ttf")).into(),
+            );
+            fonts
+                .families
+                .get_mut(&e::FontFamily::Proportional)
+                .unwrap()
+                .insert(0, "Inter".into());
+            cc.egui_ctx.set_fonts(fonts);
+            let mut style = e::Style {
+                visuals: e::Visuals::dark(),
+                ..Default::default()
+            };
+            style.visuals.panel_fill = BASE;
+            style.visuals.window_fill = SURFACE;
+            style.visuals.extreme_bg_color = BASE;
+            style.visuals.selection.bg_fill = Color::from_rgb(34, 76, 67);
+            style.visuals.selection.stroke = e::Stroke::new(1.5f32, MINT);
+            style.visuals.widgets.inactive.bg_fill = Color::from_rgb(42, 48, 60);
+            style.visuals.widgets.inactive.weak_bg_fill = Color::from_rgb(36, 42, 52);
+            style.visuals.widgets.inactive.fg_stroke =
+                e::Stroke::new(1.0f32, Color::from_gray(225));
+            style.visuals.widgets.noninteractive.fg_stroke =
+                e::Stroke::new(1.0f32, Color::from_gray(216));
+            style.spacing.item_spacing = vec2(8., 7.);
+            style.spacing.button_padding = vec2(10., 7.);
+            style.spacing.interact_size = vec2(35., 22.);
+            style
+                .text_styles
+                .insert(e::TextStyle::Body, e::FontId::proportional(14.));
+            style
+                .text_styles
+                .insert(e::TextStyle::Button, e::FontId::proportional(13.5));
+            for w in [
+                &mut style.visuals.widgets.inactive,
+                &mut style.visuals.widgets.active,
+                &mut style.visuals.widgets.hovered,
+                &mut style.visuals.widgets.noninteractive,
+            ] {
+                w.corner_radius = 7.into();
+            }
+            style.visuals.widgets.active.bg_fill = MINT;
+            style.visuals.widgets.hovered.bg_fill = Color::from_rgb(56, 72, 88);
+            style.visuals.widgets.noninteractive.bg_stroke =
+                e::Stroke::new(1.0f32, Color::from_rgb(45, 52, 65));
+            style.visuals.slider_trailing_fill = true;
+            cc.egui_ctx.set_theme(e::ThemePreference::Dark);
+            cc.egui_ctx.set_style_of(e::Theme::Dark, style);
+            let logo = cc.egui_ctx.load_texture(
+                "Atmos",
+                e::ColorImage::from_rgba_unmultiplied([56, 56], logo.as_raw()),
+                e::TextureOptions::LINEAR,
+            );
+            Ok(Box::new(Studio::new(path, logo)))
+        }),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))
+}

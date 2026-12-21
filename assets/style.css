@@ -1,0 +1,71 @@
+* { font-family: Inter, sans-serif; font-size: 14px; -gtk-icon-shadow: none; text-shadow: none; }
+window, .base, .base viewport { background: #101114; color: #f3f4f7; }
+decoration { border-radius: 14px; }
+.titlebar, .headingbar { padding: 0; background: #151619; border: none; box-shadow: inset 0 -1px #292a2f; }
+.brand { font-weight: 700; font-size: 23px; letter-spacing: -1px; }
+.control, entry, combobox button { background: #212328; color: #f5f6f8; outline: none; box-shadow: none; border: 1px solid #323439; border-radius: 9px; padding: 0 14px; min-height: 36px; min-width: 0; transition: background 140ms ease; }
+.control label { font-weight: 500; font-size: 13px; }
+.control:hover, combobox button:hover { background: #303339; }
+.control:focus, entry:focus { border-color: #72c8b9; }
+.control:disabled { opacity: 0.37; }
+.square { min-width: 36px; padding: 0; }
+.flat, .nav, .menuitem, .layer, .quiet { background: transparent; border-color: transparent; color: #b2b4bd; }
+.flat:hover, .nav:hover, .menuitem:hover, .layer:hover { background: #25272d; color: #fff; }
+.nav label { font-size: 14px; font-weight: 500; }
+.nav.active, .layer.active { background: #1d3231; color: #73ebd4; }
+.divider { background: #303137; min-height: 1px; min-width: 1px; }
+.close:hover { background: #aa304b; }
+.tiny { min-height: 29px; min-width: 29px; border-radius: 7px; }
+.primary { background: #71eed2; border-color: transparent; color: #081d1a; }
+.primary:hover { background: #91f9e2; }
+.primary label { font-weight: 600; }
+.big { min-height: 41px; padding: 0 18px; border-radius: 10px; }
+.big label { font-weight: 600; font-size: 14px; }
+.glass { background: rgba(28,32,41,0.67); border: 1px solid rgba(255,255,255,0.23); color: white; }
+.glass:hover { background: rgba(68,75,87,0.9); }
+.glass.square { padding: 0; min-width: 40px; min-height: 40px; border-radius: 10px; }
+.headline { font-size: 39px; font-weight: 700; letter-spacing: -1.4px; color: white; }
+.overline { color: #e7fef9; font-size: 11px; letter-spacing: 1.3px; font-weight: 700; }
+.live { background: rgba(10,18,27,0.55); border-radius: 8px; padding: 7px 11px; }
+.dot { color: #73f9da; font-size: 10px; }
+.metatext { font-size: 13px; color: #e2e6ed; font-weight: 400; }
+.tab { padding: 0 14px; color: #acadb7; background: transparent; border: 1px solid transparent; border-radius: 8px; min-height: 34px; }
+.tab:hover { background: #25272b; }
+.tab.active { color: white; background: #303238; border-color: #393c43; }
+.tab label { font-size: 13px; font-weight: 500; }
+.switcher { background: #191a1e; border-radius: 11px; padding: 4px; }
+.search { background: #191a1e; min-height: 38px; font-size: 13px; padding: 0 12px; }
+entry image.left { margin-right: 7px; }
+entry, combobox button { background: #18191e; caret-color: #74efd8; }
+entry selection, textview text selection { background: #225c54; color: #ffffff; }
+.tile-title { font-size: 14px; font-weight: 500; color: #f4f5fa; }
+.badge { border-radius: 6px; background: rgba(10,14,22,0.68); padding: 5px 6px; }
+.selected-check { background: #70f4d7; border-radius: 25px; padding: 4px; }
+.h1 { font-size: 25px; font-weight: 700; letter-spacing: -0.7px; }
+.h2 { font-size: 17px; font-weight: 600; }
+.h3 { font-size: 14px; font-weight: 600; }
+.muted { color: #a2a5b0; }
+.small { font-size: 12px; }
+.caption { font-size: 11px; font-weight: 600; letter-spacing: 1px; color: #92949f; }
+.accent { color: #6be9d0; }
+.panel, .toast, popover.background { border-radius: 13px; border: 1px solid #2d2e35; background: #1a1b20; }
+popover.background, .toast { background: #212227; color: #f2f4f9; }
+.menuitem { color: #e1e2e9; padding: 0 10px; min-height: 32px; }
+.menuitem:hover { background: #33343c; }
+.layer { padding: 0 11px; }
+.toast { padding: 12px 18px; border-color: #40434a; }
+textview, textview text, .code { font-family: 'DejaVu Sans Mono', monospace; font-size: 13px; color: #b1f2de; background: #101216; }
+.code { padding: 14px; border-radius: 9px; }
+scale { padding: 8px 6px; }
+scale trough { background: #353841; border: 0; min-height: 4px; }
+scale highlight, switch:checked { background: #63e4c9; border-color: transparent; }
+scale slider { background: #e1f2ef; border: 0; min-height: 13px; min-width: 13px; box-shadow: none; }
+switch { min-height: 22px; }
+switch slider { min-height: 20px; min-width: 20px; }
+scrollbar slider { background: #41434c; border: 3px solid transparent; }
+tooltip, tooltip.background { color: white; background: #303238; }
+.monitor-choice { padding: 12px 14px; background: #1a1c21; }
+.monitor-choice:hover, .monitor-choice:focus { background: #1d3231; border-color: #448c7d; }
+.monitor-choice .monitor-number { color: #78eed4; background: #143232; border: 2px solid #50bda6; border-radius: 6px; font-weight: 700; font-size: 16px; }
+.monitor-choice .h3 { font-weight: 600; font-size: 14px; }
+.monitor-choice .small { font-size: 12px; font-weight: 400; }

@@ -1,0 +1,38 @@
+#!/usr/bin/python3
+import os
+import sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+if os.name == "nt":
+    # The portable release starts Python in isolated mode.
+    sys.path.insert(0, str(root))
+    runtime = root / "runtime"
+    os.environ.update(
+        GTK_DATA_PREFIX=str(runtime),
+        PANGOCAIRO_BACKEND="fc",
+        FONTCONFIG_FILE=str(runtime / "etc/fonts/fonts.conf"),
+        XDG_DATA_DIRS=str(runtime / "share"),
+        GSETTINGS_SCHEMA_DIR=str(runtime / "share/glib-2.0/schemas"),
+        GDK_PIXBUF_MODULE_FILE=str(runtime / "lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"),
+        GI_TYPELIB_PATH=str(runtime / "lib/girepository-1.0"),
+        OPENBLAS_NUM_THREADS="1",
+    )
+    os.environ["PATH"] = str(runtime / "bin") + os.pathsep + os.environ.get("PATH", "")
+    dll_directory = os.add_dll_directory(runtime / "bin")
+
+
+if __name__ == "__main__":
+    try:
+        from atmos_app.cli import main
+
+        main()
+    except Exception:
+        if os.name == "nt" and (len(sys.argv) == 1 or (len(sys.argv) == 2 and sys.argv[1].lower().endswith(".glb"))):
+            import ctypes
+            import traceback
+
+            ctypes.windll.user32.MessageBoxW(
+                None, traceback.format_exc()[-1400:], "Atmos startup error", 16
+            )
+        raise

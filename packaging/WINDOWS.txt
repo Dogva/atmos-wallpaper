@@ -1,0 +1,44 @@
+Atmos - Windows x64 preview 0.3.0
+
+Extract the entire ZIP to its own folder. Open Atmos.exe to launch the editor.
+Keep the runtime folder next to the executable. No Python install is required.
+Open the settings gear and select Create desktop shortcut for a desktop icon.
+
+Drop a prepared GLB wallpaper onto Atmos.exe or into Library. You can also
+click Import. The scene opens in My scenes with its original camera, lights
+and weather. Select Apply wallpaper or adjust the switches under 3D effects.
+
+Apply wallpaper starts a separate player behind the desktop icons in Windows Explorer.
+Choose a monitor or All monitors. Identify briefly shows each monitor number.
+Apply another scene to a second monitor and use Desktop for individual controls.
+Closing the editor leaves playback running in the system tray. Click the Atmos
+icon to reopen it or right-click to pause, resume or quit. Quit Atmos from the tray before upgrading.
+
+Try Lantern Lake and choose 3D effects. To create your own scene, export a
+self-contained GLB from Blender with cameras included and compression off.
+Select Import, then Object motion in Studio. See README.md for the supported
+features. 3D scenes require OpenGL 3.3 or newer.
+The settings gear controls FPS and automatic pausing for fullscreen or maximized apps.
+Your scenes, models and images are stored in %LOCALAPPDATA%\drift.
+
+Use atmos-cli.exe for command line and MCP work. For example, run the following from PowerShell.
+
+.\atmos-cli.exe list
+.\atmos-cli.exe render windward preview.png --time 3
+.\atmos-cli.exe stop
+
+The Agent tools tab copies a local MCP configuration for your installation.
+In AGENTS.md, substitute .\atmos-cli.exe for ./atmos. README.md also covers the Linux source checkout.
+
+Custom Python runs with your Windows account's permissions in a separate process.
+Only approve code you have reviewed and trust. JSON layers and the bundled examples
+need no approval. Never put secrets into scenes.
+
+This is an unsigned preview build for Windows 10/11 with Explorer. If the desktop
+layer cannot be located, you can still edit scenes and export PNG files.
+The app does not install a service, run at login or change the registry wallpaper setting.
+
+Runtime package notices and version information are in runtime\share\licenses.
+The bundled DLLs are dynamically loaded. MSYS2 source packages and build recipes are at
+https://repo.msys2.org/mingw/sources/ and https://github.com/msys2/MINGW-packages.
+Atmos uses the Inter font and Lucide icons. Their licenses are in assets\fonts and assets\icons.

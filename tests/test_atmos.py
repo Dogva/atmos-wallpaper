@@ -1,0 +1,156 @@
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
+
+import cairo
+
+from atmos_app import agent, player, scenes
+from atmos_app.render import Renderer
+from atmos_app.weather import Wind
+
+
+def render(scene, t=0):
+    out = io.BytesIO()
+    Renderer(scene, 480, 270).png(out, t)
+    return out.getvalue()
+
+
+class SceneTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        paths = patch.multiple(
+            scenes, HOME=self.home, IMAGES=self.home / "images", SAVED=self.home / "scenes"
+        )
+        paths.start()
+        self.addCleanup(paths.stop)
+        self.blank = {"name": "Test", "background": {"colors": ["#060e20", "#388561"]}, "layers": []}
+
+    def test_starters_and_modes(self):
+        for key in scenes.STARTERS:
+            if key == "koi-pond" and not shutil.which("bwrap"):
+                continue
+            with self.subTest(key=key):
+                scene = scenes.read(key)
+                png = render(scene)
+                self.assertTrue(png.startswith(b"\x89PNG"))
+                if scenes.motion(scene) == "animated":
+                    self.assertNotEqual(png, render(scene, 2.4))
+        self.assertEqual(render(self.blank), render(self.blank, 50))
+
+    def test_seeded_weather(self):
+        wind = Wind({"weather": {"wind": 0, "gusts": 1}})
+        samples = [wind.velocity(i) for i in range(90)]
+        self.assertLess(min(samples), -0.5)
+        self.assertGreater(max(samples), 0.5)
+        self.assertAlmostEqual(wind.distance(27), Wind({"weather": {"wind": 0, "gusts": 1}}).distance(27))
+        for kind in ["rain", "clouds", "trees", "fireflies", "birds"]:
+            with self.subTest(kind=kind):
+                scene = {**self.blank, "layers": [{"type": kind}]}
+                first = render(scene, 1)
+                self.assertEqual(first, render(scene, 1))
+                self.assertNotEqual(first, render(scene, 13))
+                scene["layers"][0]["visible"] = False
+                self.assertEqual(scenes.motion(scene), "still")
+                self.assertEqual(render(scene, 13), render(self.blank))
+
+    def test_import_photo_mask_and_toggle(self):
+        photo = self.home / "in.png"
+        photo.write_bytes(render(self.blank))
+        scene = scenes.photo_scene(photo)
+        photo.unlink()
+        scene["layers"] = [
+            {"type": "tint", "opacity": 1, "color": "#ff0000"},
+            {"type": "cutout", "points": [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]},
+        ]
+        key = scenes.save(scene)
+        masked = cairo.ImageSurface.create_from_png(io.BytesIO(render(scenes.read(key))))
+        self.assertNotEqual(bytes(masked.get_data()[:4]), bytes(masked.get_data()[-4:]))
+        player.toggle(key, "cutout", False)
+        change = scenes.read(key)
+        self.assertFalse(change["layers"][1]["visible"])
+        self.assertNotEqual(render(change), render(scene))
+        self.assertEqual(scenes.save(change, key), key)
+
+    def test_toggling_starter_forks(self):
+        copy = player.toggle("neon-hour", "rain", False)["id"]
+        self.assertNotEqual(copy, "neon-hour")
+        self.assertFalse(scenes.read(copy)["layers"][0]["visible"])
+        self.assertNotIn("visible", scenes.read("neon-hour")["layers"][0])
+        with self.assertRaises(ValueError):
+            scenes.save(self.blank, "neon-hour")
+
+    def test_validation(self):
+        for bad in [
+            {"type": "rain", "count": -1},
+            {"type": "rain", "count": 2.4},
+            {"type": "glow", "x": float("nan")},
+            {"type": "snow", "color": "blue"},
+            {"type": "birds", "speed": 20},
+            {"type": "off"},
+            {"type": "program"},
+            {"type": "image", "image": "../other.png"},
+            {"type": "clouds", "fake": 10},
+        ]:
+            with self.subTest(layer=bad), self.assertRaises(ValueError):
+                scenes.validate({**self.blank, "layers": [bad]})
+        with self.assertRaises(ValueError):
+            scenes.read("../other")
+        with self.assertRaises(ValueError):
+            scenes.validate({**self.blank, "name": "   "})
+
+    def test_mcp_preview_and_validation(self):
+        self.assertTrue(agent.call("preview", {"scene": self.blank, "grid": True}).startswith(b"\x89PNG"))
+        reply = agent.reply(
+            {
+                "method": "tools/call",
+                "id": 5,
+                "params": {"name": "save_scene", "arguments": {"scene": {"name": "oops"}}},
+            }
+        )
+        self.assertTrue(reply["result"]["isError"])
+        self.assertIsNone(agent.reply({"method": "notifications/initialized"}))
+
+    def test_cli_pipeline(self):
+        def run(*args, stdin=None):
+            return subprocess.run(
+                [scenes.ROOT / "atmos", *args],
+                input=stdin,
+                text=True,
+                capture_output=True,
+                env={**os.environ, "ATMOS_HOME": str(self.home)},
+                check=True,
+            ).stdout
+
+        key = json.loads(run("save", "-", stdin=json.dumps(self.blank)))["id"]
+        self.assertEqual(self.blank, json.loads(run("show", key)))
+        run("render", key, self.home / "preview.png", "--grid", "--width", "320", "--height", "180")
+        self.assertTrue((self.home / "preview.png").read_bytes().startswith(b"\x89PNG"))
+
+    @unittest.skipUnless(shutil.which("bwrap"), "bubblewrap needed for Python layers")
+    def test_python_scene(self):
+        code = (scenes.ROOT / "examples/koi-pond.py").read_text()
+        scene = scenes.program_scene("Koi", code)
+        self.assertNotEqual(render(scene), render(scene, 2))
+        with self.assertRaisesRegex(ValueError, "SyntaxError"):
+            render(scenes.program_scene("Error", "if:"))
+        test = "def update(dt, wind): pass\ndef draw(ctx): ctx.set_source_surface(photo); ctx.paint()"
+        scene = {**self.blank, "layers": [{"type": "program", "code": test}]}
+        self.assertEqual(render(scene), render(self.blank))
+
+    def test_hidden_layers_have_no_side_effects(self):
+        bad = deepcopy(self.blank)
+        bad["layers"].append({"type": "program", "code": "raise Exception('hidden')", "visible": False})
+        self.assertEqual(render(bad), render(self.blank))
+
+
+if __name__ == "__main__":
+    unittest.main()

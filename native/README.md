@@ -1,0 +1,53 @@
+# Atmos 0.4.7 · native Windows preview
+
+See [START HERE](START%20HERE.txt) for setup and Studio controls and [AGENTS.md](AGENTS.md) for automation. Quit any previous player before starting this one. Use **Save as a new copy** to keep the original wallpaper intact. Both editions use the same library. Set `ATMOS_HOME` to a separate directory to isolate experiments.
+
+The Rust editor uses egui and OpenGL. A separate process owns the desktop surfaces, tray and local control pipe. Closing Studio releases its preview and UI resources. Each display has its own scene, pause state, fit mode and zoom. The default Fit preserves the full frame. Projections with a volumetric sky (versions 3 and 4) render additional sky and precipitation above the camera on taller screens, up to 40% more height. Other aspect mismatches may leave black bars. Fill crops the scene to the display. The normal playback path presents GPU textures directly. A GDI fallback copies pixels back to system memory when needed. The player can pause covered displays and reuse static frames. A clock alone schedules updates at minute boundaries.
+
+The camera projection path retains the existing simulation kernels in C and GLSL shaders. The Windows shell helpers are also compiled from C. This keeps the scene assets and shader inputs compatible. The native player caps the internal 3D render at 2560 pixels on the longest side and 3,686,400 pixels in total, then scales to the monitor. Studio uses a smaller live preview. GPU overlays and the native Koi Pond effect can differ from 0.3.0. Third-party Python layers are unsupported. Files using those layers remain on disk for the classic app.
+
+## Monitor identity
+Choose individual screens to keep a wallpaper off other docks. **All monitors** includes future connections. The CLI resolves the current monitor number to an ID before applying changes. Studio follows the selected ID and shows **Disconnected** when it disappears. A different display with the same number gets no individual assignment.
+
+The `identity_source` field in `atmos-cli.exe status` shows `serial` for a hash of EDID manufacturer, product and serial information, or `interface` for a hash of the Windows monitor interface path when a usable serial is absent. The latter can change when switching ports. If two screens report the same identity at different times, they can be indistinguishable. Missing IDs and simultaneous collisions show `unavailable` and disable individual targeting. Raw serials stay out of the library.
+
+Upgrading from 0.4.5 may require reapplying wallpaper and framing once on displays with serials. Atmos avoids guessing which physical screen owned an old connection-based assignment.
+
+## Windows sign-in
+In Settings, enable **Start Atmos with Windows** and choose a startup method.
+
+- **Normal** (default) adds a shortcut to your Windows Startup folder.
+- **Fast** uses a Task Scheduler logon trigger for your account. It runs with standard permissions, including on battery, and requests no delay. Windows controls the actual timing. If policy prevents registration, Atmos keeps the normal shortcut.
+
+Atmos waits for Explorer at sign-in and retries attaching if the desktop is still loading. Switching methods replaces the previous registration. Disable startup before moving or deleting the app to remove this installation’s registration.
+
+The app remembers applied assignments and manual pauses in `playback.json` under the library folder. **Start in the system tray** is on by default. Turn it off to also open Studio. With no assignments, the library opens. Stop forgets the targeted wallpaper, while quitting from the tray keeps it for the next sign-in.
+
+The desktop shortcut uses the bundled multi-resolution `assets/atmos-car.ico` from the same artwork as the running window. Opening Studio updates existing Atmos desktop links targeting this installation. Settings can also create the shortcut.
+
+## Build and verify
+
+Build from this directory in a checkout containing the parent assets, examples, shaders and packaging sources. On Linux the Windows release script requires Rust with the Windows GNU target, MinGW-w64 (including windres), Python 3.11 or newer for build checks, ImageMagick, zip and unzip.
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+./release.sh
+```
+
+The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.7-rust-preview-windows-x64.zip`. It does not package the local library. The Linux build supports CLI rendering and tests. Desktop playback and the editor require Windows.
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings
+cargo test --locked --release -- --include-ignored
+```
+
+The full test run needs EGL and an OpenGL 3.3 context. For a local rendering benchmark, run these commands from the extracted Windows folder in PowerShell.
+
+```powershell
+.\atmos-cli.exe benchmark lantern-lake --width 1920 --height 1080 --frames 180
+.\atmos-cli.exe benchmark lantern-lake --width 1920 --height 1080 --frames 180 --readback
+```
+
+Each run warms up for eight frames, advances scene time at 24 fps and reports average render time. The second command includes a GPU-to-CPU copy. Neither measures Explorer presentation, power draw or the cost of keeping the editor open.
