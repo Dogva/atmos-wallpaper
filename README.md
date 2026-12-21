@@ -9,7 +9,7 @@ A live wallpaper editor and player for Windows and Linux. Animate photos and 3D 
 | ![A mountain station at dusk](assets/wallpapers/platform.jpg) | ![A lighthouse at sunset](assets/wallpapers/beacon.jpg) | ![An astronaut beneath a ringed planet](assets/wallpapers/orbit.jpg) |
 | Clouds cross the sunset and fog drifts between the ridges. Branches sway and the lamps reflect in puddles. | Wind moves two cloud layers. Waves break the sun’s reflection into moving bands. | High clouds cross the sky while mist flows through three mountain passes. |
 
-These three **Landscape** scenes run their own OpenGL 3.3 simulations. The artwork supplies the fixed landmarks. The renderer computes the moving surfaces, light and atmosphere at playback time. Each simulation follows the contours of its specific illustration.
+Atmos includes three wallpapers. Each runs its own **Landscape** simulation using OpenGL 3.3. The artwork supplies the fixed landmarks. The renderer computes the moving surfaces, light and atmosphere at playback time. Each simulation follows the contours of its specific illustration.
 
 In the library, open **Effects** on Linux or **Quick controls** in the native Windows app. In Studio, select the landscape layer to adjust speed and individual effects. Switch off rain in **Last Train** to see the reflected lights more clearly. Change the wind to see the leaves respond.
 
@@ -45,13 +45,13 @@ The command line interface is **atmos-cli.exe**. These examples run from PowerSh
 
 ```powershell
 .\atmos-cli.exe list
-.\atmos-cli.exe render windward "$env:TEMP\windward.png" --time 6
+.\atmos-cli.exe render last-train "$env:TEMP\last-train.png" --time 6
 .\atmos-cli.exe status
 ```
 
 ## Creating a 3D scene
 
-Open **Lantern Lake** and select **3D effects** to try a living example. Change the rain, water, wind, lights, clouds or fireflies independently. Each is computed during playback. The controls also include camera movement, buoyancy and distance haze.
+Import a Blender model to control rain, water, wind, lights, clouds and fireflies independently. Atmos computes each effect during playback.
 
 1. Build the environment in Blender. Keep parts that need independent behaviors as separate objects. Place a perspective camera and, optionally, point lights.
 2. Use **File → Export → glTF 2.0** and choose **glTF Binary (.glb)**. Include cameras, lights and any object animation you want. Disable compression. Bake complex materials to a base-color image before exporting. Keep your original Blender project.
@@ -103,6 +103,8 @@ On Windows, the player uses a separate child window and simulation clock behind 
 
 Custom JSON and managed images live under `%LOCALAPPDATA%\drift` on Windows and `$XDG_DATA_HOME/drift`, normally `~/.local/share/drift`, on Linux. Set `ATMOS_HOME` to isolate another library. Back up the scenes, images and models directories. Moving JSON to a second library also requires copying its image and GLB files. A change to a source image or Python file after import does not modify a saved scene.
 
+If you saved a copy of a wallpaper that an earlier version included, keep its original artwork when upgrading. Copy the referenced JPEG from the old installation’s `assets/wallpapers` into your library’s `images` folder, or the GLB from `assets/models` into `models`. Keep the original filename and reopen Atmos.
+
 ## Custom code
 
 On Windows, **Python programs run with your Windows account permissions**, including access to files and the network. The separate worker keeps the editor responsive. Only the bundled Koi Pond source is pre-approved. For other programs, review the source in **Studio → Edit Python → Update preview** and approve it only if you trust it. Editing the code requires new approval. Delete the relevant approval files or the entire `trusted` directory in your library to revoke approvals for future launches. Ordinary effects such as clouds and rain need no code approval.
@@ -113,7 +115,7 @@ On Linux, a program layer runs in a separate bubblewrap worker with a private ne
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v
-./atmos render windward /tmp/windward.png --time 6
+./atmos render last-train /tmp/last-train.png --time 6
 ./atmos render examples/koi-pond.py /tmp/koi.png --time 4
 ```
 

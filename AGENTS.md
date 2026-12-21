@@ -6,7 +6,7 @@ Atmos runs local scenes. Use the executable next to this guide. The GUI, CLI and
 
 Use `.\atmos-cli.exe` in PowerShell in place of `./atmos` in every example. Replace Linux paths with Windows paths, for example `"$env:TEMP\preview.png"`. Use UTF-8 for scene files. The editor is `Atmos.exe`. **Agent tools → Copy MCP configuration** gives the absolute path to the CLI.
 
-When targeting a single screen, call `.\atmos-cli.exe status` to find its number and use `.\atmos-cli.exe apply windward --monitor 2`. Pause, resume and stop accept the same option. Omitting it targets all screens. Read the `monitors` array to see every assignment. The top-level scene ID is null for mixed scenes.
+When targeting a single screen, call `.\atmos-cli.exe status` to find its number and use `.\atmos-cli.exe apply last-train --monitor 2`. Pause, resume and stop accept the same option. Omitting it targets all screens. Read the `monitors` array to see every assignment. The top-level scene ID is null for mixed scenes.
 
 ## Working with Blender
 
@@ -14,11 +14,11 @@ Export an uncompressed self-contained glTF Binary file with a perspective camera
 
 Name a mesh `Wind_Cedar`, `Water_Lake`, `Light_Window`, `Float_Boat` or `Spin_Rotor` in Blender to set its default behavior. Use separate meshes for independently controlled effects. Water should be horizontal with its origin at the surface. Spin uses the local Y axis of the exported model. Static uses the original mesh and its enabled animation tracks. Freeze holds the original local pose. Hidden hides the whole subtree. See the Windows guide in README.md for supported features.
 
-Use `./atmos show lantern-lake` and `./atmos objects lantern-lake` for examples. The world switches are `wind`, `water`, `float`, `spin`, `lights`, `animation`, `clouds`, `fog`, `rain`, `fireflies` and `drift`. Toggle just the 3D rain with `./atmos toggle ID world.rain off`. An unqualified rain toggle also changes matching foreground layers. Render several frames before saving, and preview the scene with each requested simulation switched off.
+The world switches are `wind`, `water`, `float`, `spin`, `lights`, `animation`, `clouds`, `fog`, `rain`, `fireflies` and `drift`. Toggle just the 3D rain with `./atmos toggle ID world.rain off`. An unqualified rain toggle also changes matching foreground layers. Render several frames before saving, and preview the scene with each requested simulation switched off.
 
 ## Quick start
 
-1. Run `./atmos list` and `./atmos show windward` to see an example. Use a new file or stdin for a draft. The CLI prints JSON.
+1. Run `./atmos list` and `./atmos show last-train` to see an example. Use a new file or stdin for a draft. The CLI prints JSON.
 2. For a user photo run `./atmos photo /absolute/path/photo.jpg > /tmp/scene.json`. This copies the photo and writes a minimal scene pointing to the managed image. The source stays intact. For a new illustration, use a solid or gradient background or import your artwork.
 3. Run `./atmos render /tmp/scene.json /tmp/grid.png --grid`. Inspect the image. The origin is top left. A point at half width and three quarters height is `[0.5, 0.75]`. Use a point on the photo for each localized effect.
 4. Add layers in the JSON. Run `./atmos validate /tmp/scene.json`. Use `./atmos schema` for all fields and bounds.
@@ -70,7 +70,7 @@ Here is one possible layer list. Replace the example coordinates with measuremen
 ]
 ```
 
-Layers paint back to front. A cutout restores pixels from the clear background in a polygon. Place it above the weather that goes behind the car, then add highlights and foreground weather. An `image` layer can also hold a transparent PNG from `./atmos import-image`. Set scene `aspect` to 1.77777778 to keep a 16 by 9 composition aligned across displays. `focus` between 0 and 1 controls the vertical crop in Library thumbnails. The main preview shows the full composition. `weather` can contain `wind` from -1 to 1, `gusts` from 0 to 1, and integer `seed` from 1 to 99999. The [Windward scene](examples/windward.json) shows how to combine simulated layers.
+Layers paint back to front. A cutout restores pixels from the clear background in a polygon. Place it above the weather that goes behind the car, then add highlights and foreground weather. An `image` layer can also hold a transparent PNG from `./atmos import-image`. Set scene `aspect` to 1.77777778 to keep a 16 by 9 composition aligned across displays. `focus` between 0 and 1 controls the vertical crop in Library thumbnails. The main preview shows the full composition. `weather` can contain `wind` from -1 to 1, `gusts` from 0 to 1, and integer `seed` from 1 to 99999.
 
 ## Custom simulation code
 

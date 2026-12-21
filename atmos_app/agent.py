@@ -112,7 +112,7 @@ def call(name, args):
             "required": scenes.SCHEMA["required"],
             "fields": {k: v for k, v in fields.items() if k != "layers"},
             "layers": list(scenes.KINDS),
-            "example": scenes.STARTERS["coastal-express"],
+            "example": scenes.read("last-train"),
             "program": (
                 "Optional single Python layer with code defining update(dt, wind) and draw(ctx). "
                 "W and H are pixels, rng is a seeded random.Random, ctx is a Cairo context. "

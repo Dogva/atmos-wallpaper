@@ -124,6 +124,7 @@ class WorldTests(unittest.TestCase):
         imported = agent.call("import_model", {"path": str(path)})
         path.unlink()
         scene = imported["scene"]
+        self.assertFalse(gltf.prepared(scene))
         layer = scene["layers"][0]
         layer.update(clouds=False, fog=False, lights=False)
         self.assertEqual(imported["objects"]["nodes"][1]["name"], "Kite")
@@ -138,7 +139,7 @@ class WorldTests(unittest.TestCase):
         self.assertNotEqual(data, frame(scene, 0))
 
     def test_simulations(self):
-        scene = scenes.read("lantern-lake")
+        scene = gltf.import_scene(scenes.ROOT / "tests/fixtures/lantern-lake.glb")
         layer = scene["layers"][0]
         layer.update(dict.fromkeys(gltf.EFFECTS, False))
         self.assertEqual(scenes.motion(scene), "still")
@@ -151,9 +152,11 @@ class WorldTests(unittest.TestCase):
                 self.assertNotEqual(frame(scene, 2), frame(scene, 8))
                 layer[key] = False
         with patch.object(player, "update_active"):
-            changed = player.toggle("lantern-lake", "world.rain", True)["id"]
+            key = scenes.save(scene)
+            changed = player.toggle(key, "world.rain", True)["id"]
+            self.assertEqual(changed, key)
             self.assertTrue(scenes.read(changed)["layers"][0]["rain"])
-            self.assertFalse(scenes.read("lantern-lake")["layers"][0].get("rain"))
+            self.assertFalse(layer["rain"])
 
     def test_camera_projection(self):
         data = {
@@ -214,7 +217,6 @@ class WorldTests(unittest.TestCase):
         path, data, _ = self.cycles_model()
         scene = gltf.import_scene(path)
         self.assertTrue(gltf.prepared(scene))
-        self.assertFalse(gltf.prepared(scenes.read("lantern-lake")))
         key = scenes.add_prepared(scene)
         self.assertEqual(scenes.add_prepared(gltf.import_scene(path)), key)
         edited = scenes.read(key)

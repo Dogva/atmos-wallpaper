@@ -57,9 +57,9 @@ mod tests {
     #[test]
     fn restore_independent_screens_pause_and_stop() {
         let original = Session {
-            default: Some("lantern-lake".into()),
+            default: Some("last-train".into()),
             displays: HashMap::from([
-                ("one".into(), ("windward".into(), true)),
+                ("one".into(), ("ember-cape".into(), true)),
                 ("two".into(), (String::new(), false)),
                 ("three".into(), ("removed".into(), true)),
             ]),

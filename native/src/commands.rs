@@ -21,26 +21,22 @@ pub fn listing() -> V {
     V::Array(list().iter().map(|(k,v)|json!({"id":k,"name":v["name"],"motion":if moving(v){"animated"}else if clock_visible(v){"clock"}else{"still"}})).collect())
 }
 fn images() -> V {
-    let mut keys = vec![];
-    for dir in [
-        home().join("images"),
-        std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("assets/wallpapers"),
-    ] {
-        if let Ok(it) = dir.read_dir() {
-            for f in it.flatten() {
-                if f.path()
-                    .extension()
-                    .is_some_and(|e| e == "jpg" || e == "png")
-                {
-                    keys.push(f.file_name().to_string_lossy().into_owned())
-                }
+    let mut keys: Vec<_> = START
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(|scene| scene["background"]["image"].as_str())
+        .map(str::to_owned)
+        .collect();
+    if let Ok(files) = home().join("images").read_dir() {
+        for f in files.flatten() {
+            if f.path().extension().is_some_and(|e| e == "png") {
+                keys.push(f.file_name().to_string_lossy().into_owned());
             }
         }
     }
+    keys.sort();
+    keys.dedup();
     json!(keys)
 }
 fn objects(key: &str) -> Result<V> {

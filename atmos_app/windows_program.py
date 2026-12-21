@@ -25,7 +25,7 @@ def approval(code):
 
 
 def trusted(code):
-    return code == scenes.STARTERS["koi-pond"]["layers"][0]["code"] or approval(code).is_file()
+    return code == scenes.KOI_SOURCE or approval(code).is_file()
 
 
 def approve(code):

@@ -9,13 +9,8 @@ use std::{
 };
 pub static SCHEMA: LazyLock<V> =
     LazyLock::new(|| serde_json::from_str(include_str!("../schema.json")).unwrap());
-pub static START: LazyLock<V> = LazyLock::new(|| {
-    let mut s: V = serde_json::from_str(include_str!("../../assets/scenes.json")).unwrap();
-    s["koi-pond"] = json!({"name":"Koi Pond","background":{"colors":["#153548","#041420"]},"layers":[{"type":"program","code":include_str!("../../examples/koi-pond.py")}]});
-    s["windward"] = serde_json::from_str(include_str!("../../examples/windward.json")).unwrap();
-    s["lantern-lake"] = json!({"name":"Lantern Lake","aspect":16./9.,"focus":0.24,"background":{"colors":["#0e1c36","#05070e"]},"weather":{"seed":41,"wind":0.18,"gusts":0.8},"layers":[{"type":"world","model":"lantern-lake.glb","label":"3D environment","drift":true,"fireflies":true}]});
-    s
-});
+pub static START: LazyLock<V> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../assets/scenes.json")).unwrap());
 pub const EFFECTS: [&str; 10] = [
     "rain",
     "clouds",

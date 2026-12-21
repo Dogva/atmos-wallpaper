@@ -73,13 +73,17 @@ mod tests {
         for path in ["../scene", "..", "dir/scene", "x:y", r"C:\file", "a.json"] {
             assert!(scene_path(path).is_err());
         }
-        let mut scene = START["koi-pond"].clone();
+        let mut scene = json!({
+            "name":"Program", "background":{"colors":["#153548","#041420"]},
+            "layers":[{"type":"program","code":include_str!("../../examples/koi-pond.py")}]
+        });
+        assert!(validate(&scene).is_ok());
         scene["layers"][0]["code"] = json!("print('test')");
         assert!(validate(&scene).is_err());
     }
     #[test]
     fn parameter_bounds() {
-        let mut s = START["windward"].clone();
+        let mut s = START["last-train"].clone();
         assert!(validate(&s).is_ok());
         s["weather"]["wind"] = json!(1.01);
         assert!(validate(&s).is_err());
@@ -93,22 +97,22 @@ mod tests {
     }
     #[test]
     fn seeded_wind() {
-        let a = Wind::new(&START["windward"]);
-        let mut s = START["windward"].clone();
+        let a = Wind::new(&START["last-train"]);
+        let mut s = START["last-train"].clone();
         s["weather"]["seed"] = json!(49);
         assert_ne!(a.velocity(3.), Wind::new(&s).velocity(3.));
-        assert_eq!(a.velocity(6.), Wind::new(&START["windward"]).velocity(6.));
-        assert_eq!(a.simulation_seed(), 220);
+        assert_eq!(a.velocity(6.), Wind::new(&START["last-train"]).velocity(6.));
+        assert_eq!(a.simulation_seed(), 734 + 172);
     }
     #[test]
     fn wall_clock_does_not_require_animation() {
-        let s = &START["rose-quartz"];
+        let s = &json!({"layers":[{"type":"hills"},{"type":"clock"}]});
         assert!(clock_visible(s));
         assert!(!moving(s));
     }
     #[test]
     fn idle_scene() {
-        let mut s = START["lantern-lake"].clone();
+        let mut s = json!({"layers":[{"type":"world"}]});
         assert!(moving(&s));
         s["layers"][0]["label"] = json!("Live simulation");
         for k in EFFECTS {
@@ -122,7 +126,7 @@ mod tests {
     }
     #[test]
     fn glb_validation_and_motion() {
-        let data = include_bytes!("../../assets/models/lantern-lake.glb");
+        let data = include_bytes!("../../tests/fixtures/lantern-lake.glb");
         assert!(model::Model::load(&data[..80], None).is_err());
         let mut m = model::Model::load(data, None).unwrap();
         assert!(m.camera.is_some());

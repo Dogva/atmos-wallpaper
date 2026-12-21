@@ -24,34 +24,11 @@ CLI = ROOT / ("atmos-cli.exe" if os.name == "nt" else "atmos")
 IMAGES = HOME / "images"
 SAVED = HOME / "scenes"
 STARTERS = json.loads((ASSETS / "scenes.json").read_text(encoding="utf-8"))
-STARTERS = {
-    "lantern-lake": {
-        "name": "Lantern Lake",
-        "aspect": 16 / 9,
-        "focus": 0.24,
-        "background": {"colors": ["#242044", "#b97155"]},
-        "weather": {"seed": 41, "wind": 0.18, "gusts": 0.8},
-        "layers": [
-            {
-                "type": "world",
-                "label": "3D environment",
-                "model": "lantern-lake.glb",
-                "drift": True,
-                "fireflies": True,
-            }
-        ],
-    },
-    "last-train": STARTERS.pop("last-train"),
-    "ember-cape": STARTERS.pop("ember-cape"),
-    "far-side": STARTERS.pop("far-side"),
-    "coastal-express": STARTERS.pop("coastal-express"),
-    "windward": json.loads((ROOT / "examples/windward.json").read_text(encoding="utf-8")),
-    **STARTERS,
-}
 # Optional locally bundled scenes can travel with a portable player.
 featured = ASSETS / "featured.json"
 if featured.is_file():
     STARTERS = {**json.loads(featured.read_text(encoding="utf-8")), **STARTERS}
+KOI_SOURCE = (ROOT / "examples/koi-pond.py").read_text(encoding="utf-8")
 ID = r"^[a-z0-9][a-z0-9-]{0,63}$"
 COLOR = {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "default": "#ffffff"}
 IMAGE = {
@@ -297,17 +274,20 @@ def motion(scene):
 def image_path(key):
     if not re.fullmatch(IMAGE["pattern"], key):
         raise ValueError("Invalid image key")
-    folder = ASSETS / "wallpapers" if key.endswith(".jpg") else IMAGES
-    path = folder / key
+    if key.endswith(".jpg"):
+        bundled = ASSETS / "wallpapers" / key
+        if bundled.is_file():
+            return bundled
+    # Saved edits of retired starters may have the original JPEG in the local library.
+    path = IMAGES / key
     if not path.is_file():
         raise ValueError(f"Image {key} is missing. Import it first.")
     return path
 
 
 def image_keys():
-    return sorted(p.name for p in (ASSETS / "wallpapers").glob("*.jpg")) + sorted(
-        p.name for p in IMAGES.glob("*.png")
-    )
+    bundled = {s["background"]["image"] for s in STARTERS.values() if "image" in s["background"]}
+    return sorted(bundled) + sorted(p.name for p in IMAGES.glob("*.png"))
 
 
 def add_image(path):
@@ -449,11 +429,6 @@ def program_scene(name, code):
             "layers": [{"type": "program", "code": code}],
         }
     )
-
-
-STARTERS["koi-pond"] = program_scene(
-    "Koi Pond", (ROOT / "examples/koi-pond.py").read_text(encoding="utf-8")
-)
 
 
 def photo_scene(path):

@@ -383,7 +383,7 @@ class Studio:
             if any(l["type"] == kind for l in self.scene["layers"]):
                 self.app.toast("Edit the existing program layer to add code.")
                 return
-            layer["code"] = (scenes.ROOT / "examples/koi-pond.py").read_text()
+            layer["code"] = scenes.KOI_SOURCE
         if kind == "cutout":
             layer["points"] = [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]]
         self.history()

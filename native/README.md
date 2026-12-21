@@ -50,8 +50,8 @@ cargo test --locked --release -- --include-ignored
 The full test run needs EGL and an OpenGL 3.3 context. For a local rendering benchmark, run these commands from the extracted Windows folder in PowerShell.
 
 ```powershell
-.\atmos-cli.exe benchmark lantern-lake --width 1920 --height 1080 --frames 180
-.\atmos-cli.exe benchmark lantern-lake --width 1920 --height 1080 --frames 180 --readback
+.\atmos-cli.exe benchmark last-train --width 1920 --height 1080 --frames 180
+.\atmos-cli.exe benchmark last-train --width 1920 --height 1080 --frames 180 --readback
 ```
 
 Each run warms up for eight frames, advances scene time at 24 fps and reports average render time. The second command includes a GPU-to-CPU copy. Neither measures Explorer presentation, power draw or the cost of keeping the editor open.

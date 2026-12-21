@@ -16,12 +16,30 @@ fn run(home: &Path, args: &[&str]) -> Value {
     serde_json::from_slice(&result.stdout).unwrap()
 }
 #[test]
+fn fresh_library_only_includes_the_three_landscapes() {
+    let home = tempfile::tempdir().unwrap();
+    let items = run(home.path(), &["list"]);
+    let mut ids: Vec<_> = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["ember-cape", "far-side", "last-train"]);
+    assert_eq!(
+        run(home.path(), &["images"]),
+        serde_json::json!(["beacon.jpg", "orbit.jpg", "platform.jpg"])
+    );
+}
+
+#[test]
 fn saved_model_and_independent_edits() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path();
     let starters = run(p, &["list"]).as_array().unwrap().len();
     let glb = p.join("New lake.glb");
-    std::fs::copy("../assets/models/lantern-lake.glb", &glb).unwrap();
+    std::fs::copy("../tests/fixtures/lantern-lake.glb", &glb).unwrap();
     let import = ["import", glb.to_str().unwrap()];
     let first = run(p, &import);
     assert_eq!(first, run(p, &import));

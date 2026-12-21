@@ -145,7 +145,7 @@ class App(Gtk.Window):
         self.studio = None
         self.items = scenes.library()
         if self.selected not in self.items:
-            self.selected = next(iter(self.items))
+            self.selected = next(iter(scenes.STARTERS))
         clear(self.content)
         self.build_header()
         if page == "Library":

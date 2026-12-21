@@ -46,18 +46,19 @@ class DesktopTests(unittest.TestCase):
 
     def test_playback(self):
         try:
-            self.assertEqual(self.cli("apply", "windward")["state"], "playing")
+            self.assertEqual(self.cli("apply", "last-train")["state"], "playing")
             self.assertEqual(self.cli("pause")["state"], "paused")
             self.assertEqual(self.cli("resume")["state"], "playing")
-            self.assertEqual(self.cli("apply", "solar-drift")["motion"], "still")
-            self.assertEqual(self.cli("status")["id"], "solar-drift")
+            still = self.cli("toggle", "ember-cape", "landscape", "off")["id"]
+            self.assertEqual(self.cli("apply", still)["motion"], "still")
+            self.assertEqual(self.cli("status")["id"], still)
         finally:
             self.assertEqual(self.cli("stop")["state"], "stopped")
 
     @unittest.skipUnless(shutil.which("xprop"), "install x11-utils to inspect window hints")
     def test_wallpaper_uses_desktop_layer_without_below_hint(self):
         try:
-            self.cli("apply", "solar-drift")
+            self.cli("apply", "ember-cape")
             hints = subprocess.check_output(
                 ["xprop", "-name", "Atmos wallpaper", "_NET_WM_WINDOW_TYPE", "_NET_WM_STATE"],
                 env=self.env,
@@ -119,7 +120,7 @@ key = app.selected
 assert scenes.read(key)["layers"][0]["rain"]
 app.drop_model(None, None, 0, 0, SimpleNamespace(get_uris=lambda: [path.as_uri()]), 0, None)
 assert app.selected == key and len(app.tiles) == 1
-app.import_file(scenes.ASSETS / "models/lantern-lake.glb")
+app.import_file(scenes.ROOT / "tests/fixtures/lantern-lake.glb")
 assert app.page == "Studio"
 """
 
@@ -131,24 +132,35 @@ ui.load_font()
 css=Gtk.CssProvider()
 css.load_from_path('assets/style.css')
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+scenes.write_json(scenes.HOME / "settings.json", {"selected": "lantern-lake"})
 app=ui.App()
 def settle():
     GLib.timeout_add(650, Gtk.main_quit)
     Gtk.main()
 settle()
 assert app.hero.get_allocated_height() > 200
+assert app.selected == 'last-train' and len(app.tiles) == 3
+# Give the gallery enough custom scenes to scroll.
+extras = [
+    scenes.save({"name": str(i), "background": {"colors": ["#133955", "#ffffff"]}, "layers": []})
+    for i in range(10)
+]
+app.refresh_library()
+settle()
 # Selecting a thumbnail should keep the gallery in place and retain its cached art.
-thumb = app.tiles[1]
+scroll = app.library_scroll.get_vadjustment()
+scroll.set_value(scroll.get_upper())
+settle()
+thumb = app.cards['ember-cape'][0].get_parent()
 cached = thumb.get_child().renderer
 control = thumb.get_parent()
 assert control.get_can_focus()
 control.grab_focus()
-scroll = app.library_scroll.get_vadjustment()
-scroll.set_value(72)
 position = scroll.get_value()
+assert position > 0
 control.clicked()
 settle()
-assert app.selected == 'last-train' and app.get_focus() == control
+assert app.selected == 'ember-cape' and app.get_focus() == control
 assert cached is not None and thumb.get_child().renderer is cached
 assert scroll.get_value() == position
 # GTK rounds the fitted frame to whole pixels (e.g. 819 × 461).
@@ -167,7 +179,7 @@ closed = []
 menu.connect("destroy", lambda *_: closed.append(True))
 menu.show_all()
 menu.popup()
-app.select('neon-hour')
+app.select('last-train')
 assert closed
 app.open('Studio')
 settle()
@@ -192,7 +204,7 @@ assert app.hero.get_allocated_height() > 200
 assert app.tiles[0].get_allocated_height() > 100
 app.filter_by("My scenes")
 settle()
-assert len(app.tiles) == 1
+assert len(app.tiles) == len(extras) + 1
 app.open("Agent tools")
 settle()
 app.open("Studio")

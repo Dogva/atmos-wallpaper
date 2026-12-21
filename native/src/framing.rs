@@ -117,7 +117,9 @@ impl Placement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::START;
+    fn world_scene() -> Value {
+        serde_json::json!({"aspect":16./9., "layers":[{"type":"world"}]})
+    }
     #[test]
     fn extend_sky_without_cropping_or_zooming() {
         let fit = Framing::default();
@@ -141,7 +143,7 @@ mod tests {
     #[test]
     fn fit_preserves_edges_and_centers() {
         let fit = Framing::default();
-        let s = &START["lantern-lake"];
+        let s = &world_scene();
         for (screen, rendered) in [
             ((1600, 1050), (1600, 900)),
             ((3840, 2160), (2560, 1440)),
@@ -168,10 +170,7 @@ mod tests {
             fill: true,
             zoom: 100,
         };
-        assert_eq!(
-            fill.dimensions(&START["lantern-lake"], (1200, 900)),
-            (1600, 900)
-        );
+        assert_eq!(fill.dimensions(&world_scene(), (1200, 900)), (1600, 900));
         let p = fill.placement((1600, 900), (1200, 900));
         assert_eq!(p.source, [200, 0, 1200, 900]);
         assert_eq!(p.destination, [0, 0, 1200, 900]);

@@ -100,11 +100,11 @@ mod tests {
         let mut session = Session::default();
         session
             .displays
-            .insert(key(A, &home), ("windward".into(), true));
+            .insert(key(A, &home), ("ember-cape".into(), true));
         let saved: Session =
             serde_json::from_slice(&serde_json::to_vec(&session).unwrap()).unwrap();
         assert!(!saved.displays.contains_key(&key(A, &work)));
-        assert_eq!(saved.displays[&key(B, &home)], ("windward".into(), true));
+        assert_eq!(saved.displays[&key(B, &home)], ("ember-cape".into(), true));
     }
 
     #[test]

@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import cairo
+from PIL import Image
 
 from atmos_app import agent, player, scenes
 from atmos_app.render import Renderer
@@ -35,9 +36,11 @@ class SceneTests(unittest.TestCase):
         self.blank = {"name": "Test", "background": {"colors": ["#060e20", "#388561"]}, "layers": []}
 
     def test_starters_and_modes(self):
+        self.assertEqual(set(scenes.library()), {"last-train", "ember-cape", "far-side"})
+        self.assertEqual(scenes.settings()["selected"], "last-train")
+        self.assertEqual(scenes.image_keys(), ["beacon.jpg", "orbit.jpg", "platform.jpg"])
+        self.assertEqual(agent.call("scene_fields", {})["example"], scenes.read("last-train"))
         for key in scenes.STARTERS:
-            if key == "koi-pond" and not shutil.which("bwrap"):
-                continue
             with self.subTest(key=key):
                 scene = scenes.read(key)
                 png = render(scene)
@@ -45,6 +48,21 @@ class SceneTests(unittest.TestCase):
                 if scenes.motion(scene) == "animated":
                     self.assertNotEqual(png, render(scene, 2.4))
         self.assertEqual(render(self.blank), render(self.blank, 50))
+
+    def test_saved_edits_can_use_legacy_art_from_the_local_library(self):
+        scenes.IMAGES.mkdir()
+        Image.new("RGB", (32, 18), "#274063").save(scenes.IMAGES / "coast.jpg")
+        scene = {"name": "Custom coast", "background": {"image": "coast.jpg"}, "layers": []}
+        key = scenes.save(scene)
+        self.assertEqual(scenes.library()[key], scene)
+        self.assertTrue(render(scenes.read(key)).startswith(b"\x89PNG"))
+        self.assertNotIn("coast.jpg", scenes.image_keys())
+
+    def test_koi_template_is_independent_of_starters(self):
+        from atmos_app import windows_program
+
+        self.assertTrue(windows_program.trusted(scenes.KOI_SOURCE))
+        self.assertFalse(windows_program.trusted(scenes.KOI_SOURCE + "# changed"))
 
     def test_landscape_controls(self):
         for key in ("ember-cape", "last-train", "far-side"):
@@ -130,7 +148,7 @@ class SceneTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             scenes.validate({**self.blank, "layers": [landscape, landscape]})
         with self.assertRaises(ValueError):
-            scenes.validate({**self.blank, "layers": [{"type": "landscape", "image": "neon.jpg"}]})
+            scenes.validate({**self.blank, "layers": [{"type": "landscape", "image": "unmapped.jpg"}]})
 
     def test_seeded_weather(self):
         wind = Wind({"weather": {"wind": 0, "gusts": 1}})
@@ -182,12 +200,12 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(scenes.save(change, key), key)
 
     def test_toggling_starter_forks(self):
-        copy = player.toggle("neon-hour", "rain", False)["id"]
-        self.assertNotEqual(copy, "neon-hour")
+        copy = player.toggle("last-train", "landscape", False)["id"]
+        self.assertNotEqual(copy, "last-train")
         self.assertFalse(scenes.read(copy)["layers"][0]["visible"])
-        self.assertNotIn("visible", scenes.read("neon-hour")["layers"][0])
+        self.assertNotIn("visible", scenes.read("last-train")["layers"][0])
         with self.assertRaises(ValueError):
-            scenes.save(self.blank, "neon-hour")
+            scenes.save(self.blank, "last-train")
 
     def test_validation(self):
         for bad in [

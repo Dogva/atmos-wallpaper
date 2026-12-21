@@ -2,9 +2,9 @@
 
 Use atmos-cli.exe in the extracted Windows folder. Keep private media local.
 The editor, commands and MCP server share %LOCALAPPDATA%\drift. Do not run
-custom Python in this build. The bundled koi example uses a native effect.
+custom Python in this build. Saved scenes with the original Koi Pond script use a native effect.
 
-1. Use `atmos-cli.exe list` and `atmos-cli.exe show lantern-lake` to inspect the library.
+1. Use `atmos-cli.exe list` and `atmos-cli.exe show last-train` to inspect the library.
 2. Use `model "scene.glb"` or `photo "image.jpg"` to create a draft. Use `import "scene.glb"` to save a ready wallpaper. Keep the original and its weather defaults.
 3. Use `schema` for parameter bounds and `objects ID` to inspect Blender nodes. Map string node indices to static, wind, water, light, float, spin, freeze or hidden in the world layer's objects field. Fixed projections use their own simulation controls.
 4. Use `validate draft.json`, then `render draft.json preview.png --grid --time 2` and another frame at 8 seconds. Coordinates are normalized from the top left. Add layers back to front and compare with the simulation switched off.

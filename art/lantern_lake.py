@@ -1,4 +1,4 @@
-"""Build the editable Blender source and GLB for Atmos's Lantern Lake."""
+"""Rebuild the Lantern Lake GLB fixture for the 3D renderer tests."""
 
 import math
 import random
@@ -392,7 +392,7 @@ bpy.context.scene.render.resolution_y = 1080
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=str(root / "dist/Lantern-Lake.blend"), compress=True)
 bpy.ops.export_scene.gltf(
-    filepath=str(root / "assets/models/lantern-lake.glb"),
+    filepath=str(root / "tests/fixtures/lantern-lake.glb"),
     export_format="GLB",
     export_lights=True,
     export_cameras=True,

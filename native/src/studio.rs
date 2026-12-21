@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+const DEFAULT_SCENE: &str = "last-train";
 const CYAN: Color = Color::from_rgb(118, 222, 239);
 const SUN: Color = Color::from_rgb(255, 190, 133);
 const MUTED: Color = Color::from_rgb(172, 182, 205);
@@ -374,7 +375,7 @@ impl Studio {
         };
         let id = app.prefs["selected"]
             .as_str()
-            .unwrap_or("lantern-lake")
+            .unwrap_or(DEFAULT_SCENE)
             .to_owned();
         app.select(&id);
         if let Some(p) = path {
@@ -391,13 +392,10 @@ impl Studio {
             self.pending = Some(id.into());
             return;
         }
-        let s = read(id).unwrap_or_else(|_| START["lantern-lake"].clone());
-        self.id = if self.items.iter().any(|(k, _)| k == id) {
-            id.into()
-        } else {
-            "lantern-lake".into()
+        (self.id, self.s) = match read(id) {
+            Ok(scene) => (id.into(), scene),
+            Err(_) => (DEFAULT_SCENE.into(), START[DEFAULT_SCENE].clone()),
         };
-        self.s = s;
         self.initial = self.s.clone();
         self.idx = layers(&self.s).len().saturating_sub(1);
         self.undo.clear();
@@ -902,7 +900,7 @@ impl Studio {
                         self.msg(e.to_string())
                     } else {
                         self.items = list();
-                        self.select("lantern-lake");
+                        self.select(DEFAULT_SCENE);
                     }
                     ui.close_menu();
                 }
@@ -1513,7 +1511,7 @@ impl Studio {
                     if ui.button("Reset edits").clicked() {
                         if self.initial.is_null() {
                             self.s = V::Null;
-                            self.select("lantern-lake")
+                            self.select(DEFAULT_SCENE)
                         } else {
                             self.s = self.initial.clone();
                             self.idx = 0;
