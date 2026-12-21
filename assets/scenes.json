@@ -1,4 +1,39 @@
 {
+  "last-train": {
+    "name": "Last Train",
+    "aspect": 1.77777778, "focus": 0.58,
+    "background": {"image": "platform.jpg"},
+    "weather": {"seed": 734, "wind": 0.23, "gusts": 0.6},
+    "layers": [
+      {"type": "glow", "label": "Platform lamp", "x": 0.50, "y": 0.238, "color": "#ffb457", "size": 0.103, "opacity": 0.64},
+      {"type": "fireflies", "label": "Moths under the lamp", "x": 0.493, "y": 0.287, "width": 0.05, "height": 0.086, "color": "#ffe6aa", "size": 0.56, "count": 13},
+      {"type": "glints", "label": "Amber reflections", "x": 0.702, "y": 0.921, "width": 0.072, "height": 0.15, "count": 40, "size": 0.85, "color": "#ffce78"},
+      {"type": "rain", "label": "Rain on the tracks", "ground": 0.821, "splashes": true, "count": 600, "size": 0.82, "opacity": 0.56, "speed": 0.86, "color": "#badaff"}
+    ]
+  },
+  "ember-cape": {
+    "name": "Ember Cape",
+    "aspect": 1.77777778, "focus": 0.4,
+    "background": {"image": "beacon.jpg"},
+    "weather": {"seed": 79, "wind": 0.32, "gusts": 0.54},
+    "layers": [
+      {"type": "glints", "label": "Sun path", "x": 0.272, "y": 0.761, "width": 0.243, "height": 0.386, "count": 218, "color": "#ffd281", "size": 1.36, "speed": 0.8},
+      {"type": "birds", "label": "Gulls over the bay", "x": 0.405, "y": 0.35, "width": 0.68, "height": 0.25, "count": 9, "size": 1.14, "color": "#30223c"},
+      {"type": "glow", "label": "Lighthouse lantern", "x": 0.871, "y": 0.302, "color": "#ffebaa", "size": 0.073, "opacity": 0.9, "speed": 1.8}
+    ]
+  },
+  "far-side": {
+    "name": "Far Side",
+    "aspect": 1.77777778, "focus": 0.33,
+    "background": {"image": "orbit.jpg"},
+    "weather": {"seed": 487, "wind": -0.22, "gusts": 0.65},
+    "layers": [
+      {"type": "stars", "label": "Distant stars", "color": "#ceeeff", "count": 360, "y": 0.27, "height": 0.54, "size": 0.87, "speed": 0.54},
+      {"type": "cutout", "label": "Planet silhouette", "points": [[0.127,0.425],[0.134,0.32],[0.152,0.219],[0.191,0.125],[0.239,0.056],[0.305,0.009],[0.36,0],[0.429,0.016],[0.486,0.063],[0.536,0.143],[0.57,0.24],[0.593,0.404],[0.597,0.56],[0.127,0.56]]},
+      {"type": "glow", "label": "Daybreak on the limb", "x": 0.206, "y": 0.103, "color": "#9decff", "size": 0.15, "opacity": 0.38, "speed": 0.42},
+      {"type": "snow", "label": "Ice crystals", "y": 0.81, "height": 0.38, "count": 144, "color": "#cdefff", "speed": 0.46, "size": 0.63, "opacity": 0.64}
+    ]
+  },
   "coastal-express": {
     "name": "Coastal Express",
     "background": {"image": "coast.jpg"},

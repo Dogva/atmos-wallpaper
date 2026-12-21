@@ -108,7 +108,7 @@ enum LinkAction {
 }
 fn shell_link(action: LinkAction) -> Result<i32> {
     let path = std::env::current_exe()?;
-    let file = path.with_file_name("assets").join("atmos-car.ico");
+    let file = path.with_file_name("assets").join("atmos.ico");
     let icon = wide(if file.is_file() { &file } else { &path });
     let exe = wide(&path);
     Ok(unsafe { drift_link(exe.as_ptr(), icon.as_ptr(), action as _) })

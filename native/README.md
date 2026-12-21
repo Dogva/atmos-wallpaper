@@ -23,7 +23,7 @@ Atmos waits for Explorer at sign-in and retries attaching if the desktop is stil
 
 The app remembers applied assignments and manual pauses in `playback.json` under the library folder. **Start in the system tray** is on by default. Turn it off to also open Studio. With no assignments, the library opens. Stop forgets the targeted wallpaper, while quitting from the tray keeps it for the next sign-in.
 
-The desktop shortcut uses the bundled multi-resolution `assets/atmos-car.ico` from the same artwork as the running window. Opening Studio updates existing Atmos desktop links targeting this installation. Settings can also create the shortcut.
+The desktop shortcut uses the bundled multi-resolution `assets/atmos.ico` from the same artwork as the running window. Opening Studio updates existing Atmos desktop links targeting this installation. Settings can also create the shortcut.
 
 ## Build and verify
 

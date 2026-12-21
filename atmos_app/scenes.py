@@ -41,6 +41,9 @@ STARTERS = {
             }
         ],
     },
+    "last-train": STARTERS.pop("last-train"),
+    "ember-cape": STARTERS.pop("ember-cape"),
+    "far-side": STARTERS.pop("far-side"),
     "coastal-express": STARTERS.pop("coastal-express"),
     "windward": json.loads((ROOT / "examples/windward.json").read_text(encoding="utf-8")),
     **STARTERS,

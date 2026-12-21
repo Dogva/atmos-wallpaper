@@ -19,6 +19,7 @@ fn run(home: &Path, args: &[&str]) -> Value {
 fn saved_model_and_independent_edits() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path();
+    let starters = run(p, &["list"]).as_array().unwrap().len();
     let glb = p.join("New lake.glb");
     std::fs::copy("../assets/models/lantern-lake.glb", &glb).unwrap();
     let import = ["import", glb.to_str().unwrap()];
@@ -30,7 +31,7 @@ fn saved_model_and_independent_edits() {
     std::fs::remove_file(glb).unwrap();
     assert_eq!(run(p, &["show", id])["layers"][0]["rain"], true);
     let all = run(p, &["list"]);
-    assert_eq!(all.as_array().unwrap().len(), 13);
+    assert_eq!(all.as_array().unwrap().len(), starters + 2);
 }
 #[test]
 #[ignore = "Requires an OpenGL 3.3 EGL context"]

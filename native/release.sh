@@ -10,7 +10,7 @@ version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"
 test -s atmos.manifest || { echo "Missing or empty Windows manifest" >&2; exit 1; }
 mkdir -p "$out/assets"/{models,wallpapers,fonts} ../dist
 convert -background none -density 640 ../assets/atmos.svg -define icon:auto-resize=256,128,64,48,40,32,24,20,16 "$stage/atmos.ico"
-cp "$stage/atmos.ico" "$out/assets/atmos-car.ico"
+cp "$stage/atmos.ico" "$out/assets/atmos.ico"
 cp launch.rc atmos.manifest "$stage/"
 (cd "$stage"; x86_64-w64-mingw32-windres -i launch.rc -o atmos.res.o -O coff)
 export ATMOS_RES="$stage/atmos.res.o"
@@ -26,7 +26,7 @@ for exe in "$out/Atmos.exe" "$out/atmos-cli.exe"; do
     python3 verify_manifest.py "$stage/linked.res" "$version"
 done
 cp ../assets/models/lantern-lake.glb "$out/assets/models/"
-cp ../assets/wallpapers/{coast,desert,frost,grove,neon}.jpg ../assets/wallpapers/ART.md "$out/assets/wallpapers/"
+cp ../assets/wallpapers/{beacon,coast,desert,frost,grove,neon,orbit,platform}.jpg ../assets/wallpapers/ART.md "$out/assets/wallpapers/"
 cp ../assets/fonts/OFL.txt "$out/assets/fonts/"
 cp "START HERE.txt" AGENTS.md "$out/"
 printf '[[actions]]\nname = "play"\npath = "Atmos.exe"\nplatform = "windows"\n' > "$out/.itch.toml"

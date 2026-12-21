@@ -1,8 +1,15 @@
-<img src="assets/atmos.svg" width="52" alt="">
+<img src="assets/atmos.svg" width="84" alt="">
 
 # Atmos
 
 A live wallpaper editor and player for Windows and Linux. Animate photos and 3D scenes with wind, rain, lighting and custom simulations.
+
+| Last Train | Ember Cape | Far Side |
+| --- | --- | --- |
+| ![A mountain station at dusk](assets/wallpapers/platform.jpg) | ![A lighthouse at sunset](assets/wallpapers/beacon.jpg) | ![An astronaut beneath a ringed planet](assets/wallpapers/orbit.jpg) |
+| Rain splashes on the tracks as moths circle the lamp. | Gulls cross the bay and sunlight flickers on the water. | Stars twinkle behind the planet as ice crystals blow across the ridge. |
+
+Open a scene in the library to try it. In Studio, switch individual layers on and off to see how the effects fit the artwork.
 
 Atmos keeps the original Drift library paths for compatibility.
 
