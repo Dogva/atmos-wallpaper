@@ -2,11 +2,13 @@
 
 import json
 import os
+import threading
+import time
 from pathlib import Path
 
 from gi.repository import Gio
 
-from . import __version__, gltf, player, scenes
+from . import __version__, gltf, player, scenes, updates
 from .render import Renderer, load_font
 from .widgets import (
     CYAN,
@@ -56,6 +58,15 @@ class App(Gtk.Window):
             ]
         )
         self.prefs = scenes.settings()
+        self.update_busy = False
+        self.update_message = ""
+        self.update_panel = None
+        self.available = self.prefs.get("update_version")
+        try:
+            if self.available and not updates.newer(self.available):
+                self.available = None
+        except updates.UpdateError:
+            self.available = None
         self.selected = self.prefs["selected"]
         self.items = scenes.library()
         self.query, self.filter, self.order = "", "All wallpapers", "Recent"
@@ -193,6 +204,10 @@ class App(Gtk.Window):
         self.status_button.get_child().show_all()
         self.status_button.set_visible(player.control()["state"] != "stopped")
         self.settings_button = button("", "settings", self.settings, "flat", "Settings", MUTED, 19)
+        self.update_button = button("", "download", self.settings, "flat", "Update available", SUN, 19)
+        self.update_button.set_no_show_all(True)
+        self.update_button.get_child().show_all()
+        self.update_button.set_visible(bool(self.available))
         divider = margin(box(cls="divider"), 7, 17)
         controls = [
             self.status_button,
@@ -202,6 +217,7 @@ class App(Gtk.Window):
             if self.page == "Library"
             else None,
             button("New scene", "plus", self.new, tip="New scene (Ctrl+N)"),
+            self.update_button,
             self.settings_button,
             divider,
             button("", "minus", self.iconify, "flat tiny", "Minimize", MUTED, 16),
@@ -870,6 +886,68 @@ class App(Gtk.Window):
                 ),
             )
 
+    def auto_check(self):
+        if updates.due(self.prefs, int(time.time())):
+            self.check_updates()
+        return True
+
+    def check_updates(self, install=False):
+        if self.update_busy:
+            return
+        requested = self.available if install else None
+        self.update_busy = True
+        self.update_message = "Downloading and verifying…" if requested else "Checking GitHub…"
+        self.refresh_updates()
+
+        def finished(version, error):
+            self.update_busy = False
+            self.prefs["updates_checked"] = int(time.time())
+            if error:
+                self.update_message = error
+            else:
+                self.available = self.prefs["update_version"] = version
+                if requested:
+                    self.update_message = "Installed. Restart Atmos to use the update."
+                elif version:
+                    self.update_message = ""
+                    self.toast(f"Atmos {version} is available in Settings")
+                else:
+                    self.update_message = "You're up to date."
+            self.refresh_updates()
+            try:
+                self.persist()
+            except OSError:
+                self.toast("Could not save update preferences.")
+
+        def worker():
+            try:
+                if requested:
+                    updates.install(requested)
+                    version = None
+                else:
+                    version, _ = updates.latest()
+                GLib.idle_add(finished, version, None)
+            except updates.UpdateError as exc:
+                GLib.idle_add(finished, None, str(exc))
+            except (OSError, ValueError, TypeError, AttributeError):
+                GLib.idle_add(finished, None, "Update failed. See the release notes.")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def refresh_updates(self):
+        self.update_button.set_visible(bool(self.available))
+        if self.update_panel is None:
+            return
+        status, check, install = self.update_panel
+        message = self.update_message
+        if not message and self.available:
+            message = f"Atmos {self.available} is available."
+        status.set_text(message)
+        status.set_visible(bool(message))
+        check.set_sensitive(not self.update_busy)
+        install.set_visible(bool(self.available) and os.name != "nt")
+        install.set_sensitive(not self.update_busy)
+
     def settings(self):
         pop = popover(self.settings_button)
         content = margin(box(16, True), 18)
@@ -901,7 +979,39 @@ class App(Gtk.Window):
             add(box(12), (label("Pause for maximized or fullscreen apps", "small", wrap=True),), switch),
         )
         self.playback_controls(pop, content, player.control())
-        add(content, label(f"Atmos {__version__}", "small muted"))
+        auto = Gtk.Switch(active=self.prefs.get("auto_updates", True), valign=CENTER)
+
+        def automatic(widget, _):
+            self.prefs["auto_updates"] = widget.get_active()
+            self.persist()
+            self.auto_check()
+
+        auto.connect("notify::active", automatic)
+        status = label("", "small muted", wrap=True)
+        status.set_max_width_chars(32)
+        check = button("Check for updates", action=self.check_updates)
+        install = button("Download and install", "download", lambda: self.check_updates(True), "primary")
+        notes = button(
+            "Release notes",
+            action=lambda: Gtk.show_uri_on_window(self, updates.RELEASES + "/latest", Gdk.CURRENT_TIME),
+            cls="flat tiny",
+        )
+        add(
+            content,
+            box(cls="divider"),
+            add(box(10), (label(f"Atmos {__version__}", "h3"),), notes),
+            add(box(10), (label("Check GitHub daily"),), auto),
+            status,
+            check,
+            install,
+        )
+        panel = self.update_panel = (status, check, install)
+
+        def closed(*_):
+            if self.update_panel is panel:
+                self.update_panel = None
+
+        pop.connect("destroy", closed)
         if os.name == "nt":
 
             def create_shortcut():
@@ -920,6 +1030,7 @@ class App(Gtk.Window):
 
             add(content, box(cls="divider"), button("Create desktop shortcut", "monitor", create_shortcut))
         pop.show_all()
+        self.refresh_updates()
         pop.popup()
 
 
@@ -937,6 +1048,9 @@ def run(model_path=None):
         Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
     app = App()
+    app.auto_check()
+    daily = GLib.timeout_add_seconds(3600, app.auto_check)
+    app.connect("destroy", lambda *_: GLib.source_remove(daily))
     if model_path:
         app.import_file(model_path)
     app.show_all()

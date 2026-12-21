@@ -312,7 +312,7 @@ pub fn validate(s: &V) -> Result<()> {
     );
     for l in layers(s).iter().chain([&s["background"]]) {
         if l["type"] == "program" && l["code"] != include_str!("../../examples/koi-pond.py") {
-            bail!("This scene uses Python. Open it in Atmos 0.3.0.")
+            bail!("This scene uses Python. Open it in the classic GTK edition.")
         }
         for k in ["model", "image"] {
             if let Some(key) = l[k].as_str() {

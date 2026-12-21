@@ -5,6 +5,7 @@ use crate::{
     player::*,
     renderer::Renderer,
     startup::Startup,
+    updates::desktop::{Updates, RELEASES},
 };
 use anyhow::{Context as _, Result};
 use eframe::{
@@ -295,6 +296,7 @@ struct Studio {
     edit: bool,
     search: String,
     prefs: V,
+    updates: Updates,
     renderer: Option<Renderer>,
     texture: Option<(e::TextureId, u32)>,
     last: V,
@@ -340,6 +342,7 @@ impl Studio {
             idx: 0,
             edit: false,
             search: String::new(),
+            updates: Updates::new(&prefs),
             prefs,
             renderer: None,
             texture: None,
@@ -1604,6 +1607,45 @@ impl Studio {
     fn settings_panel(&mut self, ui: &mut Ui) {
         ui.set_width(385.);
         let old = self.prefs.clone();
+        caption(
+            ui,
+            concat!("Updates   ·   Atmos ", env!("CARGO_PKG_VERSION")),
+        );
+        toggle(ui, &mut self.prefs, "auto_updates", "Check GitHub daily");
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!self.updates.busy(), e::Button::new("Check for updates"))
+                .clicked()
+            {
+                self.updates.start(false);
+            }
+            ui.hyperlink_to("Release notes", RELEASES);
+        });
+        if let Some(version) = &self.updates.available {
+            ui.label(
+                Text::new(format!("Atmos {version} is available"))
+                    .color(SUN)
+                    .strong(),
+            );
+            let clean = self.s == self.initial && self.code.is_none();
+            ui.label(Text::new(if clean {
+                "Atmos will close and open Windows Installer. Reopen it from Start when finished."
+            } else {
+                "Save your changes before updating."
+            }).size(12.).color(MUTED));
+            if ui
+                .add_enabled(
+                    clean && !self.updates.busy(),
+                    e::Button::new("Download and install"),
+                )
+                .clicked()
+            {
+                self.updates.start(true);
+            }
+        }
+        if !self.updates.message.is_empty() {
+            ui.label(Text::new(&self.updates.message).color(MUTED).size(13.));
+        }
         caption(ui, "Startup");
         let mut target = self.startup;
         if switch_clicked(ui, "Start Atmos with Windows", self.startup != Startup::Off) {
@@ -1702,14 +1744,6 @@ impl Studio {
                 self.msg("Copied MCP configuration")
             }
         }
-        ui.label(
-            Text::new(concat!(
-                "Atmos ",
-                env!("CARGO_PKG_VERSION"),
-                "   /   Rust preview"
-            ))
-            .color(MUTED),
-        );
     }
     fn dialogs(&mut self, ctx: &e::Context) {
         let mut dialog = self.dialog;
@@ -1816,6 +1850,14 @@ impl eframe::App for Studio {
             return;
         }
         if self.next_status <= Instant::now() {
+            if self.updates.poll(
+                &mut self.prefs,
+                self.s == self.initial && self.code.is_none() && !self.closing,
+            ) {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(e::ViewportCommand::Close);
+                return;
+            }
             unsafe { mark_editor() };
             self.next_status = Instant::now() + Duration::from_secs(3);
             if let Ok(v) = control("status", "", None) {
@@ -1870,6 +1912,15 @@ impl eframe::App for Studio {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
+                        if let Some(version) = &self.updates.available {
+                            if ui
+                                .small_button(Text::new(format!("Update to {version}")).color(SUN))
+                                .clicked()
+                            {
+                                (self.startup, self.startup_error) = Startup::detect();
+                                self.dialog = true;
+                            }
+                        }
                         let message = if self.until > Instant::now() {
                             self.note.as_str()
                         } else if self.s != self.initial {

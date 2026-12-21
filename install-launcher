@@ -1,10 +1,18 @@
 #!/usr/bin/python3
 """Make this checkout launchable from the user's Linux applications menu."""
 
+import argparse
 import os
 from pathlib import Path
 
-root = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--app-dir",
+    type=Path,
+    default=Path(__file__).resolve().parent,
+    help="Final application directory when staging a package",
+)
+root = parser.parse_args().app_dir.resolve()
 data = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
 target = data / "applications/atmos-wallpaper.desktop"
 target.parent.mkdir(parents=True, exist_ok=True)

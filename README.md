@@ -4,6 +4,26 @@
 
 A live wallpaper editor and player for Windows and Linux. Animate photos and 3D scenes with wind, rain, lighting and custom simulations.
 
+## Install Atmos
+
+Open the [latest release](https://github.com/Dogva/atmos-wallpaper/releases/latest) and choose a download under **Assets**.
+
+- **Windows 10 or 11 x64** — Run the MSI and open **Atmos** from the Start menu. For a portable copy, extract the entire Windows ZIP and run `Atmos.exe`. The native Windows preview is unsigned.
+- **Ubuntu 24.04 amd64** — Download the classic edition’s `.deb` and run `sudo apt install ./atmos-wallpaper_0.4.7-1_amd64.deb` from the download folder. Open **Atmos** from Applications. For live wallpaper playback, sign in to **Ubuntu on Xorg**.
+
+Quit any previous player before switching versions. Both editions require OpenGL 3.3 for the included landscapes. Select a wallpaper and click **Apply wallpaper**.
+
+### Updates
+
+While the editor is open, Atmos checks this repository’s latest public release on GitHub once a day. You can turn off **Check GitHub daily** in Settings or select **Check for updates** at any time. The request includes the app version. Your media, library and monitor settings stay on your computer.
+
+When a newer version appears, save your edits, open **Settings** and select **Download and install**. Atmos verifies the package size and SHA-256 digest reported by GitHub before handing it to your system installer. Approve the installation prompt and reopen Atmos after it finishes.
+
+- On Windows, Atmos closes the editor and tray player, keeping your saved monitor assignments. The MSI upgrades an installed copy. If you started from a portable ZIP, the MSI installs a separate copy under Program Files. Open it from the Start menu.
+- On Ubuntu, the updater uses APT and prompts for authorization. Stop playback and reopen the installed app from Applications after updating. Your source checkout stays unchanged.
+
+## Included wallpapers
+
 | Last Train | Ember Cape | Far Side |
 | --- | --- | --- |
 | ![A mountain station at dusk](assets/wallpapers/platform.jpg) | ![A lighthouse at sunset](assets/wallpapers/beacon.jpg) | ![An astronaut beneath a ringed planet](assets/wallpapers/orbit.jpg) |
@@ -19,9 +39,9 @@ For your own artwork, Studio also offers independent layers such as **Ripples**,
 
 Atmos keeps the original Drift library paths for compatibility.
 
-The [native Windows 0.4.7 preview](native/README.md) includes the Rust player, Studio, CLI and MCP server. See [the quick start](native/START%20HERE.txt) for import, playback and editing. It shares the 0.3.0 library and does not execute custom Python layers.
+The [native Windows 0.4.7 preview](native/README.md) includes the Rust player, Studio, CLI and MCP server. See [the quick start](native/START%20HERE.txt) for import, playback and editing. It shares the classic edition’s library and does not execute custom Python layers.
 
-## Classic edition (0.3.0)
+## Classic edition (0.4.7)
 
 Atmos is a local wallpaper editor and player for Windows and Linux. Scenes can contain a live 3D environment, photo, gradient and ordered overlays. One wind field drives procedural clouds, tree movement, particles and flight. A Python layer can run a custom simulation with persistent state.
 
@@ -31,7 +51,7 @@ Extract the whole ZIP into a folder and launch **Atmos.exe**. The runtime is inc
 
 ### Import a prepared wallpaper
 
-Quit the previous version from the tray before upgrading. Check for **Atmos 0.3.0** in Settings. Drop the original GLB file onto **Atmos.exe** or into **Library**, or choose **Import**. Atmos recognizes prepared camera projections and saves them to **My scenes** with their lighting and weather. The preview shows the full composition. Choose **Apply wallpaper** to start playback or **3D effects** to adjust the simulation.
+Quit the previous version from the tray before upgrading. Check for **Atmos 0.4.7** in Settings. Drop the original GLB file onto **Atmos.exe** or into **Library**, or choose **Import**. Atmos recognizes prepared camera projections and saves them to **My scenes** with their lighting and weather. The preview shows the full composition. Choose **Apply wallpaper** to start playback or **3D effects** to adjust the simulation.
 
 Opening the same unchanged file again selects the existing copy. If you edited it, importing the original creates a separate copy. Untouched projections saved by 0.2.0 with generic sky settings recover their original defaults when opened. Files remain local in `%LOCALAPPDATA%\drift`. Ordinary Blender models still open in Studio.
 
@@ -112,6 +132,10 @@ On Windows, **Python programs run with your Windows account permissions**, inclu
 On Linux, a program layer runs in a separate bubblewrap worker with a private network namespace, read-only access to system libraries and fonts, a frame buffer, and time and memory limits. An unsupported worker setup fails closed.
 
 ## Development
+
+To build the Ubuntu package from a Git checkout, install `build-essential` and `desktop-file-utils`, then run `./packaging/build_deb.sh`. The package in `dist/` includes both compiled simulation libraries. For the Windows installer and ZIP, see the [native build instructions](native/README.md#build-and-verify).
+
+For in-app updates, keep the version in `atmos_app/__init__.py`, `native/Cargo.toml` and the Windows manifest in sync. Publish a full GitHub release tagged `vX.Y.Z` with `Atmos-X.Y.Z-windows-x64.msi` and `atmos-wallpaper_X.Y.Z-1_amd64.deb` attached. The updater ignores draft releases and prereleases.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v

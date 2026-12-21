@@ -742,6 +742,11 @@ pub fn serve() -> Result<()> {
         }
         match rx.recv_timeout(wake.saturating_duration_since(Instant::now())) {
             Ok((q, reply)) => {
+                if q[0] == "quit_for_update" {
+                    // Like Quit in the tray, leave saved monitor assignments intact.
+                    let _ = reply.send(player.status());
+                    break;
+                }
                 let r = player
                     .command(&q)
                     .unwrap_or_else(|e| json!({"error":format!("{e:#}")}));

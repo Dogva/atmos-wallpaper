@@ -18,6 +18,8 @@ mod simulation;
 mod startup;
 #[cfg(windows)]
 mod studio;
+#[cfg(any(test, windows))]
+mod updates;
 #[cfg(not(windows))]
 mod player {
     pub fn control(action: &str, _: &str, _: Option<i32>) -> anyhow::Result<serde_json::Value> {

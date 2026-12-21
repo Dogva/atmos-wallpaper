@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" UpgradeCode="8215FB12-4078-4DB9-87F6-D52EB4670260"
+           Name="Atmos Wallpaper" Manufacturer="Dogva" Language="1033" Version="$(var.Version)">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Atmos is already installed."/>
+    <Media Id="1" Cabinet="atmos.cab" EmbedCab="yes"/>
+    <Icon Id="Atmos.ico" SourceFile="assets/atmos.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="Atmos.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Dogva/atmos-wallpaper"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Atmos Wallpaper">
+          <Component Id="Application" Guid="*" Win64="yes">
+            <File Id="AtmosExe" Source="Atmos.exe" KeyPath="yes"/>
+            <File Id="AtmosCli" Source="atmos-cli.exe"/>
+            <File Id="Guide" Source="START HERE.txt"/>
+            <File Id="AgentGuide" Source="AGENTS.md"/>
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Atmos"
+                      WorkingDirectory="INSTALLDIR" Target="[#AtmosExe]" Icon="Atmos.ico"/>
+          </Component>
+          <Directory Id="Assets" Name="assets">
+            <Component Id="AppIcon" Guid="*" Win64="yes">
+              <File Id="IconFile" Source="assets/atmos.ico" KeyPath="yes"/>
+            </Component>
+            <Directory Id="Fonts" Name="fonts">
+              <Component Id="FontLicense" Guid="*" Win64="yes">
+                <File Id="License" Source="assets/fonts/OFL.txt" KeyPath="yes"/>
+              </Component>
+            </Directory>
+            <Directory Id="Wallpapers" Name="wallpapers">
+              <Component Id="Scenes" Guid="*" Win64="yes">
+                <File Id="LastTrain" Source="assets/wallpapers/platform.jpg" KeyPath="yes"/>
+                <File Id="EmberCape" Source="assets/wallpapers/beacon.jpg"/>
+                <File Id="FarSide" Source="assets/wallpapers/orbit.jpg"/>
+                <File Id="Credits" Source="assets/wallpapers/ART.md"/>
+              </Component>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Atmos" Title="Atmos Wallpaper" Level="1">
+      <ComponentRef Id="Application"/>
+      <ComponentRef Id="AppIcon"/>
+      <ComponentRef Id="FontLicense"/>
+      <ComponentRef Id="Scenes"/>
+    </Feature>
+  </Product>
+</Wix>

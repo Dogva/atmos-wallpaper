@@ -4,7 +4,7 @@ See [START HERE](START%20HERE.txt) for setup and Studio controls and [AGENTS.md]
 
 The Rust editor uses egui and OpenGL. A separate process owns the desktop surfaces, tray and local control pipe. Closing Studio releases its preview and UI resources. Each display has its own scene, pause state, fit mode and zoom. The default Fit preserves the full frame. Projections with a volumetric sky (versions 3 and 4) render additional sky and precipitation above the camera on taller screens, up to 40% more height. Other aspect mismatches may leave black bars. Fill crops the scene to the display. The normal playback path presents GPU textures directly. A GDI fallback copies pixels back to system memory when needed. The player can pause covered displays and reuse static frames. A clock alone schedules updates at minute boundaries.
 
-The camera projection path retains the existing simulation kernels in C and GLSL shaders. The Windows shell helpers are also compiled from C. This keeps the scene assets and shader inputs compatible. The native player caps the internal 3D render at 2560 pixels on the longest side and 3,686,400 pixels in total, then scales to the monitor. Studio uses a smaller live preview. GPU overlays and the native Koi Pond effect can differ from 0.3.0. Third-party Python layers are unsupported. Files using those layers remain on disk for the classic app.
+The camera projection path retains the existing simulation kernels in C and GLSL shaders. The Windows shell helpers are also compiled from C. This keeps the scene assets and shader inputs compatible. The native player caps the internal 3D render at 2560 pixels on the longest side and 3,686,400 pixels in total, then scales to the monitor. Studio uses a smaller live preview. GPU overlays and the native Koi Pond effect can differ from the classic GTK edition. Third-party Python layers are unsupported. Files using those layers remain on disk for the classic app.
 
 ## Illustrated landscapes
 
@@ -38,7 +38,9 @@ rustup target add x86_64-pc-windows-gnu
 ./release.sh
 ```
 
-The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.7-rust-preview-windows-x64.zip`. It does not package the local library. The Linux build supports CLI rendering and tests. Desktop playback and the editor require Windows.
+The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.7-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
+
+The Linux build of this Rust project supports CLI rendering and tests. Desktop playback and the native editor require Windows. The [GTK edition](../README.md#install-atmos) supports desktop playback on Linux with X11.
 
 ```sh
 cargo fmt --check

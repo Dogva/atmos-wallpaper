@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ $# -gt 1 || $# == 1 && ${1:-} != --msi ]]; then
+    echo "Usage: $0 [--msi]" >&2
+    exit 2
+fi
 root="$PWD"
 target=x86_64-pc-windows-gnu
 stage=$(mktemp -d)
@@ -34,3 +38,10 @@ archive="$root/../dist/Atmos-$version-rust-preview-windows-x64.zip"
 unzip -tq "$stage/atmos.zip"
 mv "$stage/atmos.zip" "$archive"
 ls -lh "$archive"
+if [[ ${1:-} == --msi ]]; then
+    cp installer.wxs "$out/"
+    (cd "$out"; wixl -a x64 -D Version="$version" -o "$stage/Atmos.msi" installer.wxs)
+    installer="$root/../dist/Atmos-$version-windows-x64.msi"
+    mv "$stage/Atmos.msi" "$installer"
+    ls -lh "$installer"
+fi

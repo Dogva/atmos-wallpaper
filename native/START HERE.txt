@@ -1,7 +1,9 @@
 Atmos • Rust preview 0.4.7 • Windows x64
 
-Quit the old Atmos from its tray icon first. Extract the whole ZIP into a new
-folder. Run Atmos.exe. Windows 10 or 11, Explorer and OpenGL 3.3 are required.
+Quit the old Atmos from its tray icon first. If you installed the MSI, open
+Atmos from the Start menu. For the portable ZIP, extract the entire archive
+into a new folder and run Atmos.exe. Use one copy at a time.
+Windows 10 or 11, Explorer and OpenGL 3.3 are required.
 This is an unsigned preview. It uses the local library in %LOCALAPPDATA%\drift.
 
 Drop an original GLB, image or scene JSON onto the app. Choose a display in
@@ -15,6 +17,13 @@ Reset returns one display to Fit at 100%. These settings apply immediately and
 are saved per display without modifying the scene or its camera.
 The editor refreshes the icon on existing desktop shortcuts to this copy.
 Choose Create or refresh desktop shortcut to add one.
+
+Updates
+Settings checks GitHub daily while the editor is open. Turn off Check GitHub
+daily to check manually. Save your edits before choosing Download and install.
+Atmos verifies the download, closes the editor and player, and starts Windows
+Installer. Reopen Atmos from Start after the installation finishes. If you
+used a portable ZIP, the installer leaves that folder in place.
 
 Switching docks
 Use Identify displays and apply to each wanted screen individually. All monitors
@@ -36,7 +45,7 @@ Apply your wallpapers once with this version. Atmos remembers the scene and
 manual pause state for each display. Turn off Start in the system tray to
 also open Studio. With no wallpaper assigned, Atmos opens the library.
 Stop clears the selected assignment. Quit Atmos preserves it for next sign-in.
-Startup is off by default. Turn it off before moving or deleting the app.
+Startup is off by default. Turn it off before moving or uninstalling the app.
 
 Studio
 • Layers paint from the bottom up. Use Solo, reorder or duplicate layers.
@@ -53,7 +62,7 @@ Studio
 The live renderer uses the same compiled simulation code and GLSL as the
 earlier player for layered camera projections. 2D effects and Koi Pond have
 new GPU implementations and can look different. This version never executes
-custom Python. Keep 0.3.0 for those scenes. Models and images are local.
+custom Python. Use the classic GTK edition for those scenes. Models and images are local.
 Quit this preview before switching back. Only run one player version at once.
 
 See AGENTS.md for automated editing. Inter font license in assets/fonts.
