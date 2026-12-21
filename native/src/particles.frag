@@ -17,5 +17,14 @@ void main(){
  if(length(p-vec2(.4,.1))<.21||length(p-vec2(-.1,-.15))<.23)c=vec3(.97,.24,.05);
  if(length(vec2(p.x-.66,abs(p.y)-.18))<.06)c=vec3(.04,.08,.14);
  if(p.x<-.35&&abs(p.y)<(-p.x-.31)*.62){c=vec3(1.,.84,.58);a=.77;}}
- pixel=vec4(c,clamp(a*opacity*info.x,0.,1.));
+ float life=info.x;
+ if(kind==9){
+   float age=life;
+   float width=max(.018,.65*fwidth(r));
+   float outer=1.-smoothstep(0.,width*1.6,abs(r-.79));
+   float inner=1.-smoothstep(0.,width*1.3,abs(r-.54));
+   a=(outer+.46*inner*smoothstep(.08,.29,age))*(.7+.3*cos(q.x*5.));
+   life=pow(1.-age,1.35)*smoothstep(0.,.07,age);
+ }
+ pixel=vec4(c,clamp(a*opacity*life,0.,1.));
 }

@@ -7,9 +7,14 @@ A live wallpaper editor and player for Windows and Linux. Animate photos and 3D 
 | Last Train | Ember Cape | Far Side |
 | --- | --- | --- |
 | ![A mountain station at dusk](assets/wallpapers/platform.jpg) | ![A lighthouse at sunset](assets/wallpapers/beacon.jpg) | ![An astronaut beneath a ringed planet](assets/wallpapers/orbit.jpg) |
-| Rain splashes on the tracks as moths circle the lamp. | Gulls cross the bay and sunlight flickers on the water. | Stars twinkle behind the planet as ice crystals blow across the ridge. |
+| Near and distant rain falls into expanding puddle rings. | A lighthouse sweeps the bay as gulls pass over the sparkling sea. | Meteors streak behind a shifting aurora above the icy ridge. |
 
-Open a scene in the library to try it. In Studio, switch individual layers on and off to see how the effects fit the artwork.
+Open a scene in the library and switch layers on and off. In Studio, use **Add** to try the same effects on your own artwork.
+
+- **Ripples** spreads rings across a rectangular area. Place it over water, then adjust count and size.
+- **Beacon** projects two rotating beams. Position the center on a lamp and use size to set the reach.
+- **Aurora** blends the lower edge color into the shadow color above. Adjust width and height to frame the sky.
+- **Meteors** sends a streak across the selected area every few seconds. Place it below a cutout to hide trails behind foreground objects.
 
 Atmos keeps the original Drift library paths for compatibility.
 

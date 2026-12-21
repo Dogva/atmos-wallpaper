@@ -152,7 +152,12 @@ impl Layers {
             }
             let res = [dst.w as f32, height as f32];
             let ar = res[0] / res[1];
-            let mut span = [n(l, "width", 1.), n(l, "height", 1.)];
+            let default_h = if matches!(k, "aurora" | "meteors") {
+                0.4
+            } else {
+                1.
+            };
+            let mut span = [n(l, "width", 1.), n(l, "height", default_h)];
             let mut picture = None;
             let particle = [
                 "rain",
@@ -164,6 +169,7 @@ impl Layers {
                 "birds",
                 "trees",
                 "program",
+                "ripples",
             ]
             .iter()
             .position(|&p| p == k);
@@ -222,6 +228,9 @@ impl Layers {
                 "waves" => 6,
                 "clouds" => 7,
                 "tint" => 8,
+                "beacon" => 9,
+                "aurora" => 10,
+                "meteors" => 11,
                 _ => particle.unwrap_or(0) as i32,
             };
             if i > 0 {
@@ -250,8 +259,19 @@ impl Layers {
             u.i("kind", kind);
             u.v("ink", &color(&l["color"]));
             u.v("axis", &[a.cos(), a.sin()]);
-            let shadow = color(&l["shadow"]);
-            u.v("low", if k == "clouds" { &shadow } else { &low });
+            let shadow = if k == "aurora" && l["shadow"].is_null() {
+                [149. / 255., 100. / 255., 1.]
+            } else {
+                color(&l["shadow"])
+            };
+            u.v(
+                "low",
+                if matches!(k, "clouds" | "aurora") {
+                    &shadow
+                } else {
+                    &low
+                },
+            );
             u.v("mid", &mid);
             u.v("high", &high);
             u.f("size", size);

@@ -3,12 +3,15 @@
     "name": "Last Train",
     "aspect": 1.77777778, "focus": 0.58,
     "background": {"image": "platform.jpg"},
-    "weather": {"seed": 734, "wind": 0.23, "gusts": 0.6},
+    "weather": {"seed": 734, "wind": 0.56, "gusts": 0.65},
     "layers": [
-      {"type": "glow", "label": "Platform lamp", "x": 0.50, "y": 0.238, "color": "#ffb457", "size": 0.103, "opacity": 0.64},
-      {"type": "fireflies", "label": "Moths under the lamp", "x": 0.493, "y": 0.287, "width": 0.05, "height": 0.086, "color": "#ffe6aa", "size": 0.56, "count": 13},
-      {"type": "glints", "label": "Amber reflections", "x": 0.702, "y": 0.921, "width": 0.072, "height": 0.15, "count": 40, "size": 0.85, "color": "#ffce78"},
-      {"type": "rain", "label": "Rain on the tracks", "ground": 0.821, "splashes": true, "count": 600, "size": 0.82, "opacity": 0.56, "speed": 0.86, "color": "#badaff"}
+      {"type": "glow", "label": "Platform lamp", "x": 0.50, "y": 0.238, "color": "#ffac48", "size": 0.132, "opacity": 0.79, "speed": 1.35},
+      {"type": "fireflies", "label": "Moths under the lamp", "x": 0.492, "y": 0.286, "width": 0.064, "height": 0.13, "color": "#fff0b1", "size": 1.26, "speed": 1.42, "count": 20},
+      {"type": "glints", "label": "Amber reflections", "x": 0.702, "y": 0.921, "width": 0.086, "height": 0.15, "count": 46, "size": 1.53, "color": "#ffce78"},
+      {"type": "ripples", "label": "Puddle rings", "x": 0.552, "y": 0.917, "width": 0.854, "height": 0.144, "count": 69, "size": 1.88, "speed": 1.12, "color": "#badfff", "opacity": 0.88},
+      {"type": "ripples", "label": "Reflected station lights", "x": 0.734, "y": 0.911, "width": 0.49, "height": 0.132, "count": 27, "size": 1.6, "color": "#ffd588", "opacity": 0.86},
+      {"type": "rain", "label": "Rain on the tracks", "ground": 0.824, "splashes": true, "count": 600, "size": 1.36, "opacity": 0.77, "speed": 1.02, "color": "#badaff"},
+      {"type": "rain", "label": "Near raindrops", "ground": 0.89, "splashes": true, "count": 157, "size": 2.26, "opacity": 0.53, "speed": 1.38, "color": "#dcf1ff"}
     ]
   },
   "ember-cape": {
@@ -17,21 +20,24 @@
     "background": {"image": "beacon.jpg"},
     "weather": {"seed": 79, "wind": 0.32, "gusts": 0.54},
     "layers": [
-      {"type": "glints", "label": "Sun path", "x": 0.272, "y": 0.761, "width": 0.243, "height": 0.386, "count": 218, "color": "#ffd281", "size": 1.36, "speed": 0.8},
-      {"type": "birds", "label": "Gulls over the bay", "x": 0.405, "y": 0.35, "width": 0.68, "height": 0.25, "count": 9, "size": 1.14, "color": "#30223c"},
-      {"type": "glow", "label": "Lighthouse lantern", "x": 0.871, "y": 0.302, "color": "#ffebaa", "size": 0.073, "opacity": 0.9, "speed": 1.8}
+      {"type": "glints", "label": "Wave crests", "x": 0.51, "y": 0.846, "width": 1, "height": 0.297, "count": 182, "color": "#8edef2", "opacity": 0.45, "size": 1.59, "speed": 0.66},
+      {"type": "glints", "label": "Sun path", "x": 0.272, "y": 0.761, "width": 0.261, "height": 0.386, "count": 342, "color": "#ffe393", "size": 2.23, "speed": 1.02},
+      {"type": "beacon", "label": "Rotating lighthouse", "x": 0.871, "y": 0.302, "color": "#fff5bf", "size": 1.38, "opacity": 0.87, "speed": 0.81},
+      {"type": "birds", "label": "Gulls over the bay", "x": 0.393, "y": 0.324, "width": 0.679, "height": 0.277, "count": 10, "speed": 1.23, "size": 1.98, "color": "#30223c"}
     ]
   },
   "far-side": {
     "name": "Far Side",
     "aspect": 1.77777778, "focus": 0.33,
     "background": {"image": "orbit.jpg"},
-    "weather": {"seed": 487, "wind": -0.22, "gusts": 0.65},
+    "weather": {"seed": 487, "wind": -0.52, "gusts": 0.65},
     "layers": [
-      {"type": "stars", "label": "Distant stars", "color": "#ceeeff", "count": 360, "y": 0.27, "height": 0.54, "size": 0.87, "speed": 0.54},
+      {"type": "stars", "label": "Distant stars", "color": "#ceeeff", "count": 410, "y": 0.254, "height": 0.508, "size": 1.29, "speed": 0.89},
+      {"type": "meteors", "label": "Meteor shower", "x": 0.749, "y": 0.208, "width": 0.481, "height": 0.416, "size": 1.45, "color": "#a8eaff", "speed": 0.87},
       {"type": "cutout", "label": "Planet silhouette", "points": [[0.127,0.425],[0.134,0.32],[0.152,0.219],[0.191,0.125],[0.239,0.056],[0.305,0.009],[0.36,0],[0.429,0.016],[0.486,0.063],[0.536,0.143],[0.57,0.24],[0.593,0.404],[0.597,0.56],[0.127,0.56]]},
-      {"type": "glow", "label": "Daybreak on the limb", "x": 0.206, "y": 0.103, "color": "#9decff", "size": 0.15, "opacity": 0.38, "speed": 0.42},
-      {"type": "snow", "label": "Ice crystals", "y": 0.81, "height": 0.38, "count": 144, "color": "#cdefff", "speed": 0.46, "size": 0.63, "opacity": 0.64}
+      {"type": "aurora", "label": "Polar lights", "x": 0.798, "y": 0.277, "width": 0.562, "height": 0.516, "color": "#4df5d8", "shadow": "#a579ff", "opacity": 0.77, "speed": 1.18},
+      {"type": "glow", "label": "Daybreak on the limb", "x": 0.206, "y": 0.103, "color": "#9decff", "size": 0.18, "opacity": 0.48, "speed": 0.72},
+      {"type": "snow", "label": "Ice crystals", "y": 0.81, "height": 0.38, "count": 206, "color": "#d3f6ff", "speed": 1.24, "size": 1.27, "opacity": 0.79}
     ]
   },
   "coastal-express": {

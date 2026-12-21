@@ -26,6 +26,10 @@ from .widgets import (
 SYMBOLS = {
     "world": "layers",
     "glow": "sun",
+    "ripples": "waves",
+    "beacon": "sun",
+    "aurora": "audio-lines",
+    "meteors": "sparkles",
     "orb": "circle",
     "rain": "cloud-rain",
     "clouds": "cloud",

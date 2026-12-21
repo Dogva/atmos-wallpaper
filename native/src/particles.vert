@@ -25,6 +25,14 @@ void main(){
  p=vec2(.5+.35*sin(time)+.092*cos(2.3*time+a),.5+.36*cos(time+a)+.09*sin(time*1.3));
  tilt=atan(-.36*sin(time+a)+.117*cos(time*1.3),.35*cos(time)-.212*sin(2.3*time+a));
  s=vec2(.044,.023)*size*depth;}
+ if(kind==9){
+   // Keep each impact fixed as the wavefront travels across the puddle.
+   float cycle=v+t*(.65+.36*z);
+   p=vec2(hash(i*31.+floor(cycle)),hash(i*61.+floor(cycle)+371.));
+   float age=fract(cycle);
+   s=vec2(.048,.0086)*size*depth*(.10+age);
+   life=age;
+ }
  p=center+(p-.5)*span;
  vec2 d=mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*(q*s);
  if(kind==7)d.x+=(1.-q.y)*s.y*(.04*bend+.009*sin(t*1.7+a));

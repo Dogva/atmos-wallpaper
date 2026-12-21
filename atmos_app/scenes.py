@@ -86,6 +86,22 @@ PARTICLES = {
 }
 KINDS = {
     **{name: PARTICLES for name in ["fireflies", "snow", "rain", "petals", "stars", "glints"]},
+    "ripples": PARTICLES,
+    "beacon": {**POSITION, "size": number(1, 0.05, 3), **SPEED},
+    "aurora": {
+        **POSITION,
+        "width": number(1, 0.01),
+        "height": number(0.4, 0.01),
+        "shadow": {**COLOR, "default": "#9564ff"},
+        **SPEED,
+    },
+    "meteors": {
+        **POSITION,
+        "width": number(1, 0.01),
+        "height": number(0.4, 0.01),
+        "size": number(1, 0.1, 4),
+        **SPEED,
+    },
     "birds": {
         **PARTICLES,
         "count": {"type": "integer", "minimum": 1, "maximum": 32, "default": 9},

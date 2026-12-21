@@ -62,6 +62,21 @@ class SceneTests(unittest.TestCase):
                 self.assertEqual(scenes.motion(scene), "still")
                 self.assertEqual(render(scene, 13), render(self.blank))
 
+    def test_showcase_layers(self):
+        for kind in ("beacon", "aurora", "meteors", "ripples"):
+            with self.subTest(kind=kind):
+                layer = {"type": kind}
+                scene = scenes.validate({**self.blank, "layers": [layer]})
+                animated = render(scene, 0.2)
+                self.assertNotEqual(animated, render(self.blank))
+                self.assertNotEqual(animated, render(scene, 0.6))
+                self.assertEqual(animated, render(scene, 0.2))
+                layer["speed"] = 0
+                self.assertEqual(scenes.motion(scene), "still")
+                self.assertEqual(render(scene), render(scene, 6))
+                layer["visible"] = False
+                self.assertEqual(render(scene), render(self.blank))
+
     def test_import_photo_mask_and_toggle(self):
         photo = self.home / "in.png"
         photo.write_bytes(render(self.blank))

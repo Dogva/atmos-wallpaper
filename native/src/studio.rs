@@ -595,6 +595,10 @@ impl Studio {
                 ui.menu_button("+ Add", |ui| {
                     for kind in [
                         "glow",
+                        "ripples",
+                        "beacon",
+                        "aurora",
+                        "meteors",
                         "rain",
                         "clouds",
                         "fireflies",

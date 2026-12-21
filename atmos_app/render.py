@@ -102,6 +102,101 @@ def light(ctx, x, y, r, color, alpha):
         ctx.mask_surface(light_mask(radius), round(x) - radius, round(y) - radius)
 
 
+def beacon(ctx, x, y, reach, t, color, alpha):
+    """Project two opposing lighthouse beams as the lantern rotates."""
+    phase = t * 0.78 + 0.4
+    dx, dy = math.cos(phase), 0.17 * math.sin(phase)
+    length = reach * math.hypot(dx, dy)
+    tip = reach * 0.066
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(math.atan2(dy, dx))
+    for _ in range(2):
+        # Accumulate soft edges from narrow cores to the outside of the cone.
+        fade = cairo.LinearGradient(0, 0, length, 0)
+        power = alpha * (0.23 + 0.77 * abs(dx))
+        for u, k in [(0, 1), (0.38, 0.53), (1, 0)]:
+            fade.add_color_stop_rgba(u, *color, k * power * 0.11)
+        ctx.set_source(fade)
+        for i in range(1, 9):
+            half = tip * i / 8
+            ctx.move_to(0, 0)
+            ctx.line_to(length, -half)
+            ctx.line_to(length, half)
+            ctx.fill()
+        ctx.rotate(math.pi)
+    ctx.restore()
+    facing = math.sin(phase) ** 24
+    light(ctx, x, y, reach * (0.052 + 0.085 * facing), color, alpha * (0.28 + 0.72 * facing))
+    light(ctx, x, y, reach * 0.022, (1, 1, 0.91), alpha)
+
+
+def aurora(ctx, x, y, width, height, t, color, shadow, alpha):
+    """Sample narrow, overlapping folds of a moving curtain of light."""
+    # Rasterize vertical rays at a bounded resolution even on a 4K desktop.
+    cols, rows = max(2, min(640, round(width))), 160
+    sheet = cairo.ImageSurface(cairo.FORMAT_ARGB32, cols, rows)
+    g = cairo.Context(sheet)
+    g.set_antialias(cairo.ANTIALIAS_NONE)
+    for i in range(cols):
+        u = (i + 0.5) / cols
+        fold = 7 * u + 0.45 * t + 0.93 * math.sin(10 * u - 0.34 * t)
+        curl = math.sin(3 * fold - 0.62 * t + math.sin(21 * u + 0.3 * t))
+        base = 0.71 + 0.098 * math.sin(fold) + 0.029 * curl
+        strand = 119 * u + 6 * curl + 3 * math.sin(31 * u - t)
+        flux = 0.65 + 0.22 * curl + 0.08 * math.sin(strand) + 0.05 * math.sin(2.7 * strand)
+        power = alpha * flux * min(1, u * 5, (1 - u) * 5)
+        edge = rows * base
+        ray = cairo.LinearGradient(0, edge - rows * 0.55, 0, edge + rows * 0.10)
+        for pos, tint, strength in [
+            (0, shadow, 0), (0.44, shadow, 0.38), (0.76, color, 0.7),
+            (0.84, color, 1), (0.91, color, 0.13), (1, color, 0),
+        ]:
+            ray.add_color_stop_rgba(pos, *tint, strength * power)
+        g.set_source(ray)
+        g.rectangle(i, 0, 1, rows)
+        g.fill()
+    ctx.save()
+    ctx.translate(x - width / 2, y - height / 2)
+    ctx.scale(width / cols, height / rows)
+    ctx.set_source_surface(sheet)
+    ctx.get_source().set_filter(cairo.FILTER_BILINEAR)
+    ctx.paint()
+    ctx.restore()
+
+
+def meteor(ctx, x, y, width, height, t, size, color, alpha, seed):
+    # A new trajectory on each pass. The head burns out before the trail.
+    event, age = divmod(t + 0.32, 3.6)
+    if age >= 1.1:
+        return
+    u = 0.96 - 0.22 * random_at(seed + int(event) * 2)
+    v = 0.05 + 0.22 * random_at(seed + int(event) * 2 + 1)
+    dx, dy = -0.64 * width, 0.62 * height
+    x += (u - 0.5) * width + age * dx
+    y += (v - 0.5) * height + age * dy
+    power = alpha * min(1, age * 5, (1.1 - age) * 2.4)
+    length = math.hypot(dx, dy) * min(0.48, age)
+    if length <= 0:
+        return
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(math.atan2(-dy, -dx))
+    for thick, strength in [(6, 0.09), (2.6, 0.25), (1.1, 1)]:
+        tail = cairo.LinearGradient(0, 0, length, 0)
+        tail.add_color_stop_rgba(0, *color, power * strength)
+        tail.add_color_stop_rgba(1, *color, 0)
+        ctx.set_source(tail)
+        ctx.move_to(0, -size * thick)
+        ctx.line_to(length, 0)
+        ctx.line_to(0, size * thick)
+        ctx.fill()
+    ctx.restore()
+    light(ctx, x, y, 12 * size, color, power * 0.7)
+    ctx.set_source_rgba(1, 1, 1, power)
+    disc(ctx, x, y, 1.8 * size)
+
+
 def particles(ctx, layer, t, w, h, color, seeds, wind):
     kind = layer["type"]
     width, height = layer["width"] * w, layer["height"] * h
@@ -113,6 +208,24 @@ def particles(ctx, layer, t, w, h, color, seeds, wind):
         size = depth * layer["size"] * h / 900
         a = layer["opacity"] * (0.45 + z * 0.55)
         cycle = phase + t * (0.7 + z)
+        if kind == "ripples":
+            cycle, age = divmod(v + t * (0.65 + 0.36 * z), 1)
+            key = wind.seed + i * 7919 + int(cycle) * 2
+            ctx.save()
+            ctx.translate(left + width * random_at(key), top + height * random_at(key + 1))
+            radius = size * 47 * (0.10 + age)
+            fade = a * (1 - age) ** 1.35 * min(1, age / 0.07)
+            for scale, power in [(0.79, fade), (0.54, fade * 0.46 * min(1, age / 0.29))]:
+                ctx.set_source_rgba(*color, power)
+                # Construct an ellipse but stroke in screen space so its rim stays legible.
+                ctx.save()
+                ctx.scale(1, 0.18)
+                ctx.arc(0, 0, radius * scale, 0, math.tau)
+                ctx.restore()
+                ctx.set_line_width(max(0.82, size * 0.91))
+                ctx.stroke()
+            ctx.restore()
+            continue
         if kind == "rain":
             cycle, v = divmod(v + t * depth * 0.88, 1)
             # A fresh starting position on every fall, with a wind-dependent slant.
@@ -186,11 +299,13 @@ def particles(ctx, layer, t, w, h, color, seeds, wind):
             pulse = max(0, math.sin(cycle * 2.4)) ** 4
             if pulse < 0.025:
                 continue
-            ctx.set_source_rgba(*color, pulse * a)
-            ctx.rectangle(x, y, size * (3 + 6 * pulse), size * 1.8)
-            ctx.fill()
-            if z > 0.8:
-                light(ctx, x, y, size * 9, color, pulse * a)
+            # A glancing reflection stretches along the wave instead of blooming like a lamp.
+            x += width * 0.016 * math.sin(phase + t * 0.81)
+            ctx.save()
+            ctx.translate(x, y)
+            ctx.scale(1, 0.19)
+            light(ctx, 0, 0, size * (4 + 9 * pulse), color, pulse * a)
+            ctx.restore()
         else:
             if kind != "snow":
                 a *= 0.58 + 0.42 * math.sin(cycle * 1.4)
@@ -245,6 +360,12 @@ def paint(ctx, layer, elapsed, w, h, data, wind):
         disc(ctx, x, y, size * h)
     elif kind == "glow":
         light(ctx, x, y, size * h, color, a * (0.77 + 0.23 * noise(97 + int(x), t * 1.6)))
+    elif kind == "beacon":
+        beacon(ctx, x, y, size * h, t, color, a)
+    elif kind == "aurora":
+        aurora(ctx, x, y, layer["width"] * w, layer["height"] * h, t, color, rgb(layer["shadow"]), a)
+    elif kind == "meteors":
+        meteor(ctx, x, y, layer["width"] * w, layer["height"] * h, t, size * h / 900, color, a, wind.seed)
     elif kind == "hills":
         ctx.move_to(0, h)
         for i in range(151):
