@@ -87,7 +87,7 @@ PARTICLES = {
 # The masks and light positions in each simulation are authored for this plate.
 LANDSCAPES = {
     "beacon.jpg": ("water", "clouds"),
-    "platform.jpg": ("lights", "foliage", "puddles", "rain"),
+    "platform.jpg": ("clouds", "mist", "lights", "foliage", "puddles", "rain"),
     "orbit.jpg": ("clouds", "mist"),
 }
 LANDSCAPE_EFFECTS = dict.fromkeys(effect for fields in LANDSCAPES.values() for effect in fields)

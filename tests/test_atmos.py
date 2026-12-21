@@ -64,9 +64,38 @@ class SceneTests(unittest.TestCase):
             layer["speed"] = 0
             self.assertEqual(render(scene, 2), render(scene, 8))
 
+    def test_station_weather_stays_behind_landmarks(self):
+        scene = scenes.read("last-train")
+        layer = scene["layers"][0]
+        layer.update(lights=False, rain=False, foliage=False, puddles=False)
+        sky = (170, 42, 350, 84)
+        valleys = [(32, 133, 94, 151), (247, 178, 306, 201), (65, 202, 101, 228)]
+        # Mountain, utility pole, lamp and station roof.
+        landmarks = [
+            (125, 129, 144, 137),
+            (414, 56, 420, 94),
+            (387, 101, 419, 125),
+            (480, 117, 723, 200),
+        ]
+
+        def region(frame, box):
+            x0, y0, x1, y1 = box
+            return b"".join(frame[4 * (800 * y + x0) : 4 * (800 * y + x1)] for y in range(y0, y1))
+
+        for effect, moving, still in [("clouds", [sky], valleys), ("mist", valleys, [sky])]:
+            with self.subTest(effect=effect):
+                layer.update(clouds=effect == "clouds", mist=effect == "mist")
+                renderer = Renderer(scene, 800, 450)
+                a, b = (bytes(renderer.frame(t).get_data()) for t in (2, 8))
+                for box in moving:
+                    first, second = region(a, box), region(b, box)
+                    self.assertGreater(sum(abs(i - j) for i, j in zip(first, second)), len(first))
+                for box in still + landmarks:
+                    self.assertEqual(region(a, box), region(b, box))
+
     def test_station_lamp_reflections(self):
         scene = scenes.read("last-train")
-        scene["layers"][0].update(visible=True, rain=False, foliage=False, puddles=False)
+        scene["layers"][0].update(clouds=False, mist=False, rain=False, foliage=False, puddles=False)
         renderer = Renderer(scene, 800, 450)
 
         def sample(t):
@@ -95,7 +124,7 @@ class SceneTests(unittest.TestCase):
         self.assertFalse(landscape["rain"])
         self.assertNotIn("visible", rain)
         with self.assertRaises(ValueError):
-            player.toggle(key, "landscape.mist", True)
+            player.toggle(key, "landscape.water", True)
         self.assertEqual(player.toggle(key, "rain", True)["updated"], 2)
         self.assertTrue(scenes.read(key)["layers"][0]["rain"])
         with self.assertRaises(ValueError):

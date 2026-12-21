@@ -185,6 +185,7 @@ class GL:
                     "common.glsl",
                     "foliage.glsl",
                     "landscape.glsl",
+                    "vapor.glsl",
                     "cape.glsl",
                     "station.glsl",
                     "valley.glsl",

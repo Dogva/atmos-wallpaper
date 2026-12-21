@@ -55,6 +55,19 @@ fn landscape_switches_preserve_starters_and_stop_when_idle() {
 }
 
 #[test]
+fn station_clouds_and_mist_are_independent() {
+    let home = tempfile::tempdir().unwrap();
+    let p = home.path();
+    let copy = run(p, &["toggle", "last-train", "landscape.clouds", "off"]);
+    let id = copy["id"].as_str().unwrap();
+    run(p, &["toggle", id, "landscape.mist", "off"]);
+    run(p, &["toggle", id, "landscape.clouds", "on"]);
+    let scene = run(p, &["show", id]);
+    assert_eq!(scene["layers"][0]["clouds"], true);
+    assert_eq!(scene["layers"][0]["mist"], false);
+}
+
+#[test]
 #[ignore = "Requires an OpenGL 3.3 EGL context"]
 fn render_included_scenes() {
     let tmp = tempfile::tempdir().unwrap();

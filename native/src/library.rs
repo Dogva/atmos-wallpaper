@@ -44,7 +44,7 @@ pub const WORLD: [&str; 11] = [
 pub fn landscape_effects(layer: &V) -> &'static [&'static str] {
     match layer["image"].as_str() {
         Some("beacon.jpg") => &["water", "clouds"],
-        Some("platform.jpg") => &["lights", "foliage", "puddles", "rain"],
+        Some("platform.jpg") => &["clouds", "mist", "lights", "foliage", "puddles", "rain"],
         Some("orbit.jpg") => &["clouds", "mist"],
         _ => &[],
     }

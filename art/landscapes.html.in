@@ -32,7 +32,7 @@
     #scenes button{padding:8px 7px;font-size:13px}
     #scenes,.effects{gap:6px}
     nav{gap:4px}
-    .effects{width:100%;justify-content:space-between;font-size:12px}
+    .effects{width:100%;display:grid;grid-template-columns:repeat(3,1fr);row-gap:12px;font-size:12px}
     .weather{width:100%}
     .weather label,.weather input{flex:1}
   }

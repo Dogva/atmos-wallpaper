@@ -1,5 +1,6 @@
 #version 330 core
 //#include "landscape.glsl"
+//#include "vapor.glsl"
 //#include "valley.glsl"
 uniform bool show_clouds, show_mist;
 

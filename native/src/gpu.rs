@@ -229,6 +229,10 @@ impl Shader {
                         include_str!("../../atmos_app/shaders/landscape.glsl"),
                     ),
                     (
+                        "//#include \"vapor.glsl\"",
+                        include_str!("../../atmos_app/shaders/vapor.glsl"),
+                    ),
+                    (
                         "//#include \"cape.glsl\"",
                         include_str!("../../atmos_app/shaders/cape.glsl"),
                     ),

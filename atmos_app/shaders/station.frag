@@ -1,7 +1,8 @@
 #version 330 core
 //#include "landscape.glsl"
+//#include "vapor.glsl"
 //#include "station.glsl"
-uniform bool show_lights, show_foliage, show_puddles, show_rain;
+uniform bool show_clouds, show_mist, show_lights, show_foliage, show_puddles, show_rain;
 
 // Project two depths of rain. The displacement is the integral of wind,
 // so each streak points along the actual flight path of its drop.
@@ -35,6 +36,7 @@ vec3 rainLight(vec2 p, vec3 rgb) {
 void main() {
     vec2 p = plateUV();
     vec3 rgb = station(p, texture(photo, p).rgb, show_lights, show_foliage, show_puddles);
+    if (show_clouds || show_mist) rgb = stWeather(p * stFrame, rgb, show_clouds, show_mist);
     if (show_rain) rgb = rainLight(p * stFrame, rgb);
     pixel = vec4(rgb, opacity);
 }

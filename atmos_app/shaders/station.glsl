@@ -220,3 +220,110 @@ vec3 station(vec2 uv, vec3 base, bool lights, bool foliage, bool puddles) {
     }
     return clamp(base, 0.0, 1.0);
 }
+
+// Height of the skyline, upper fog channel and near treetops every 40 px.
+// The upper channel descends into the saddle, then bends behind the pines.
+const vec3 stRidges[20] = vec3[20](
+    vec3(231,300,322), vec3(224,298,321), vec3(226,295,309), vec3(218,292,324),
+    vec3(221,299,338), vec3(237,316,353), vec3(252,344,365), vec3(256,361,373),
+    vec3(270,368,385), vec3(280,371,397), vec3(291,362,406), vec3(294,351,415),
+    vec3(287,342,429), vec3(281,325,439), vec3(278,320,447), vec3(275,326,446),
+    vec3(270,331,426), vec3(278,329,417), vec3(279,326,385), vec3(257,317,363)
+);
+
+// Rebuild the sky through gaps in the canopy. Two moving decks filter
+// the fixed sunset separately. The thin edges transmit more rose light.
+vec3 stSky(vec2 p) {
+    float horizon = smoothstep(130.0, 306.0, p.y);
+    float sunset = stFalloff((p - vec2(394.0, 289.0)) / vec2(198.0, 65.0));
+    vec3 clear = mix(vec3(0.065, 0.302, 0.80), vec3(0.17, 0.38, 0.78), horizon);
+    clear += vec3(0.11, 0.012, 0.033) * stFalloff((p - vec2(168, 90)) / vec2(239, 126));
+    clear = mix(clear, vec3(1.0, 0.54, 0.50), sunset);
+
+    vec2 farUV = vec2(p.x - 7.2 * travel - 4.3 * t, p.y - 0.046 * p.x);
+    vec2 high = vaporField(farUV / vec2(77.0, 22.0) + 7.7, 0.032 * t, 0.25);
+    float veil = smoothstep(0.48, 0.54, high.x - 0.065 * horizon);
+    vec3 dusk = mix(vec3(0.052, 0.25, 0.69), vec3(0.29, 0.335, 0.72), sunset);
+    dusk += vec3(0.125, 0.060, 0.027) * clamp(0.4 - high.y, 0.0, 1.0) * (0.26 + sunset);
+    vec3 sky = mix(clear, dusk, veil * (0.44 + 0.50 * horizon));
+
+    // Perspective compresses the underside of the rain bank in the distance.
+    float drop = max(p.y - 150.0, 0.0);
+    float y = p.y + 0.005 * drop * drop;
+    vec2 nearUV = vec2(p.x - 16.8 * travel - 6.8 * t, y + 0.083 * p.x);
+    vec2 bank = vaporField(nearUV / vec2(127.0, 57.0) + vec2(16.1, 9.3), 0.037 * t, 0.38);
+    float cover = smoothstep(0.45, 0.52, bank.x - 0.222 * horizon);
+    float rim = clamp(0.46 - bank.y * 0.8 + 0.52 * (0.6 - bank.x), 0.0, 1.0);
+    vec3 rain = mix(vec3(0.013, 0.165, 0.54), vec3(0.067, 0.26, 0.70), rim);
+    rain += vec3(0.28, 0.089, 0.10) * sunset * (0.34 + rim);
+    return mix(sky, rain, cover);
+}
+
+// Keep the deep blue tree shadows in the gaps between drifting wisps.
+// Each valley has its own velocity and eddies, with a slight upslope lift.
+vec3 stFog(vec3 rgb, vec2 p, float center, float span, float speed, float mask) {
+    float z = (p.y - center) / span;
+    if (mask <= 0.0 || abs(z) >= 1.0) return rgb;
+    vec2 uv = vec2(p.x - speed * (12.7 * travel + 5.6 * t), p.y + 0.13 * p.x);
+    vec2 fog = vaporField(uv / vec2(73.0, 43.0) + speed * vec2(21.2, 14.3), 0.06 * speed * t, 0.77);
+    float depth = smoothstep(0.31, 0.71, fog.x - z * z * 0.38);
+    float glow = clamp(0.48 + fog.y - 0.25 * z, 0.0, 1.0);
+    vec3 scatter = mix(vec3(0.049, 0.25, 0.50), vec3(0.245, 0.49, 0.81), glow);
+    vec3 forest = mix(rgb, vec3(0.0, 0.14, 0.32), 0.42);
+    return mix(rgb, mix(forest, scatter, depth * 0.81), mask * (1.0 - smoothstep(0.46, 1.0, abs(z))));
+}
+
+// Mipmaps blend thin cables with the old sky. Estimate their coverage from
+// nearby clear pixels along the two hanging curves and beyond the pole.
+float stWire(vec2 p, vec3 rgb) {
+    if (p.x < 175.0) return 0.0;
+    float scale = max(1.0, stFrame.y / res.y);
+    if (p.x < 884.0) {
+        float x = (p.x - 512.0) / 320.0;
+        vec2 lines = vec2(174.34, 202.09) - x * (vec2(73.42, 64.63) +
+                     x * (vec2(21.86, 19.17) + x * vec2(3.38, 2.44)));
+        if (min(abs(p.y - lines.x), abs(p.y - lines.y)) > 2.4 * scale) return 0.0;
+    } else if (p.y < 46.0 || p.y > 107.0) return 0.0;
+
+    vec2 offset = vec2(0.0, 3.0 * scale);
+    vec3 luma = vec3(0.15, 0.40, 0.45);
+    float background = dot(stPhoto(p - offset) + stPhoto(p + offset), luma) * 0.5;
+    float ink = max(0.0, 1.0 - dot(rgb, luma) / max(background, 0.01));
+    return ink * smoothstep(0.024, 0.14, ink);
+}
+
+vec3 stWeather(vec2 p, vec3 rgb, bool clouds, bool mist) {
+    if (p.x >= 1140.0 || p.y >= 560.0) return rgb;
+    float column = min(p.x / 40.0, 19.0);
+    int i = min(int(column), 18);
+    vec3 ridge = mix(stRidges[i], stRidges[i+1], column - float(i));
+    if (p.y < ridge.x + 10.0) {
+        if (!clouds) return rgb;
+        // The blue channel separates open sky from the wires, leaves and
+        // mountains. Exclude the warm streetlamp and the roof entirely.
+        float top = 226.0 - 0.32 * (p.x - 760.0);
+        float sky = 1.0 - smoothstep(ridge.x + 3.0, ridge.x + 10.0, p.y);
+        sky *= 1.0 - smoothstep(top - 20.0, top + 8.0, p.y);
+        sky *= 1.0 - smoothstep(1070.0, 1140.0, p.x);
+        sky *= smoothstep(0.48, 0.60, rgb.b + 0.21 * rgb.r);
+        // Across the saddle the far ridge is nearly as blue as the sky,
+        // but catches none of the red light above its irregular silhouette.
+        float saddle = smoothstep(414.0, 437.0, p.x) * smoothstep(250.0, 266.0, p.y);
+        sky *= mix(1.0, smoothstep(0.041, 0.133, rgb.r), saddle);
+        if (sky > 0.0) {
+            float wire = p.y < ridge.x - 2.0 ? stWire(p, rgb) : 0.0;
+            return mix(rgb, stSky(p) * (1.0 - wire), sky);
+        }
+        return rgb;
+    }
+    if (!mist || p.x >= 753.0) return rgb;
+    float air = smoothstep(0.27, 0.48, rgb.b) * smoothstep(0.08, 0.21, rgb.b - rgb.g);
+    air *= smoothstep(10.0, 23.0, p.y - ridge.x) * (1.0 - smoothstep(678.0, 753.0, p.x));
+    float trees = smoothstep(-5.0, 13.0, ridge.z - p.y);
+    rgb = stFog(rgb, p, ridge.y, 47.0, 0.68, air * trees);
+    float basin = 411.0 - 17.0 * cos(0.017 * (p.x - 450.0));
+    rgb = stFog(rgb, p, basin, 63.0, 1.10, air * trees * smoothstep(336.0, 473.0, p.x));
+    float slope = 437.0 + 0.133 * p.x;
+    float near = smoothstep(4.0, 48.0, p.y - ridge.z) * (1.0 - smoothstep(421.0, 566.0, p.x));
+    return stFog(rgb, p, slope, 73.0, 1.49, air * near);
+}

@@ -32,7 +32,7 @@ An open Library refreshes when it receives focus. Playback controls are `status`
 `./atmos show ember-cape`, `./atmos show last-train` and `./atmos show far-side` have a single `landscape` layer. It uses the matching bundled artwork. Keep one landscape per scene, with optional overlays above it. The supported switches depend on the image.
 
 - `beacon.jpg` supports `water` and `clouds`.
-- `platform.jpg` supports `lights`, `foliage`, `puddles` and `rain`.
+- `platform.jpg` supports `clouds`, `mist`, `lights`, `foliage`, `puddles` and `rain`.
 - `orbit.jpg` supports `clouds` and `mist`.
 
 Use `./atmos toggle ID landscape.water off` to target the landscape alone. Each switch defaults to on. Setting `speed` to zero holds a still frame. Use the scene weather to adjust wind, gusts and seed. To check a draft, render at 2 and 8 seconds and test individual switches.

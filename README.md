@@ -7,7 +7,7 @@ A live wallpaper editor and player for Windows and Linux. Animate photos and 3D 
 | Last Train | Ember Cape | Far Side |
 | --- | --- | --- |
 | ![A mountain station at dusk](assets/wallpapers/platform.jpg) | ![A lighthouse at sunset](assets/wallpapers/beacon.jpg) | ![An astronaut beneath a ringed planet](assets/wallpapers/orbit.jpg) |
-| Gusts bend the branches. Each lamp changes its reflections in the wet platform and puddles. | Wind moves two cloud layers. Waves break the sun’s reflection into moving bands. | High clouds cross the sky while mist flows through three mountain passes. |
+| Clouds cross the sunset and fog drifts between the ridges. Branches sway and the lamps reflect in puddles. | Wind moves two cloud layers. Waves break the sun’s reflection into moving bands. | High clouds cross the sky while mist flows through three mountain passes. |
 
 These three **Landscape** scenes run their own OpenGL 3.3 simulations. The artwork supplies the fixed landmarks. The renderer computes the moving surfaces, light and atmosphere at playback time. Each simulation follows the contours of its specific illustration.
 
