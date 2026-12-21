@@ -15,10 +15,37 @@ type Tex = (u32, f32, f32);
 #[derive(Default)]
 pub struct Layers {
     pictures: HashMap<String, Tex>,
+    // Whole seconds of signed wind travel, identical to the classic renderer.
+    // The fractional part is evaluated at display time, never accumulated per frame.
+    wind: Option<Wind>,
+    seconds: u32,
+    distance: f64,
     labels: HashMap<usize, (String, Tex)>,
     pub composite: Option<Target>,
 }
 impl Layers {
+    fn travel(&mut self, wind: &Wind, time: f64) -> f32 {
+        let whole = time.floor() as u32;
+        if self.wind.as_ref() != Some(wind) || self.seconds > whole {
+            self.wind = Some(*wind);
+            self.seconds = 0;
+            self.distance = 0.;
+        }
+        let integral = |start: u32, dt: f64| {
+            (0..4)
+                .map(|i| {
+                    let t = start as f64 + (i as f64 + 0.5) * dt * 0.25;
+                    wind.velocity(t) as f64 * dt * 0.25
+                })
+                .sum::<f64>()
+        };
+        while self.seconds < whole {
+            self.distance += integral(self.seconds, 1.);
+            self.seconds += 1;
+        }
+        (self.distance + integral(whole, time.fract())) as f32
+    }
+
     fn picture(&mut self, g: &mut Gpu, key: &str) -> Result<Tex> {
         if let Some(p) = self.pictures.get(key) {
             return Ok(*p);
@@ -243,6 +270,29 @@ impl Layers {
                         gl::ONE_MINUS_SRC_ALPHA,
                     )
                 }
+            }
+            if k == "landscape" {
+                let key = l["image"].as_str().context("Missing landscape image")?;
+                let (texture, _, _) = self.picture(g, key)?;
+                let u = match key {
+                    "beacon.jpg" => crate::program!(g, "screen.vert", "cape.frag"),
+                    "platform.jpg" => crate::program!(g, "screen.vert", "station.frag"),
+                    "orbit.jpg" => crate::program!(g, "screen.vert", "valley.frag"),
+                    _ => anyhow::bail!("Unknown landscape image"),
+                };
+                let time = t * n(l, "speed", 1.) as f64;
+                bind(0, texture);
+                u.i("photo", 0);
+                u.v("res", &res);
+                u.f("t", time as f32);
+                u.f("wind", wind.velocity(time));
+                u.f("travel", self.travel(wind, time));
+                u.f("opacity", n(l, "opacity", 1.));
+                for &field in landscape_effects(l) {
+                    u.b(&format!("show_{field}"), on(l, field));
+                }
+                screen();
+                continue;
             }
             let u = if particle.is_some() {
                 g.program(

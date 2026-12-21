@@ -46,6 +46,63 @@ class SceneTests(unittest.TestCase):
                     self.assertNotEqual(png, render(scene, 2.4))
         self.assertEqual(render(self.blank), render(self.blank, 50))
 
+    def test_landscape_controls(self):
+        for key in ("ember-cape", "last-train", "far-side"):
+            scene = scenes.read(key)
+            layer = scene["layers"][0]
+            fields = scenes.LANDSCAPES[layer["image"]]
+            layer.update(dict.fromkeys(fields, False))
+            self.assertEqual(scenes.motion(scene), "still")
+            self.assertEqual(render(scene, 2), render(scene, 8))
+            for field in fields:
+                with self.subTest(scene=key, field=field):
+                    layer[field] = True
+                    self.assertEqual(scenes.motion(scene), "animated")
+                    self.assertNotEqual(render(scene, 2), render(scene, 8))
+                    layer[field] = False
+            layer.update(dict.fromkeys(fields, True))
+            layer["speed"] = 0
+            self.assertEqual(render(scene, 2), render(scene, 8))
+
+    def test_station_lamp_reflections(self):
+        scene = scenes.read("last-train")
+        scene["layers"][0].update(visible=True, rain=False, foliage=False, puddles=False)
+        renderer = Renderer(scene, 800, 450)
+
+        def sample(t):
+            frame = renderer.frame(t)
+            red = frame.get_data()[2::4]
+
+            def mean(x, y):
+                return sum(sum(red[r * 800 + x : r * 800 + x + 30]) for r in range(y, y + 5)) / 150
+
+            # Left tube, platform directly underneath, puddle, and right tube as control.
+            return mean(548, 154), mean(548, 283), mean(548, 398), mean(663, 148)
+
+        frames = [sample(i / 8) for i in range(64)]
+        bright = frames[0]
+        dim = min(frames, key=lambda row: row[0])
+        for i in range(3):
+            self.assertLess(dim[i], 0.80 * bright[i])
+        self.assertGreater(dim[3], 0.80 * bright[3])
+
+    def test_landscape_toggle_only_affects_matching_simulation(self):
+        scene = scenes.read("last-train")
+        scene["layers"].append({"type": "rain"})
+        key = scenes.save(scene)
+        self.assertEqual(player.toggle(key, "landscape.rain", False)["updated"], 1)
+        landscape, rain = scenes.read(key)["layers"]
+        self.assertFalse(landscape["rain"])
+        self.assertNotIn("visible", rain)
+        with self.assertRaises(ValueError):
+            player.toggle(key, "landscape.mist", True)
+        self.assertEqual(player.toggle(key, "rain", True)["updated"], 2)
+        self.assertTrue(scenes.read(key)["layers"][0]["rain"])
+        with self.assertRaises(ValueError):
+            scenes.validate({**self.blank, "layers": [landscape, landscape]})
+        with self.assertRaises(ValueError):
+            scenes.validate({**self.blank, "layers": [{"type": "landscape", "image": "neon.jpg"}]})
+
     def test_seeded_weather(self):
         wind = Wind({"weather": {"wind": 0, "gusts": 1}})
         samples = [wind.velocity(i) for i in range(90)]

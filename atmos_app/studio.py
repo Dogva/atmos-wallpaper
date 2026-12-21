@@ -25,6 +25,7 @@ from .widgets import (
 
 SYMBOLS = {
     "world": "layers",
+    "landscape": "mountain",
     "glow": "sun",
     "ripples": "waves",
     "beacon": "sun",
@@ -338,6 +339,12 @@ class Studio:
             layer.update(model=key, label="3D environment")
             if gltf.load(key).projection:
                 layer.update(rain=True, fireflies=True)
+        if kind == "landscape":
+            if any(l["type"] == kind for l in self.scene["layers"]):
+                self.app.toast("Edit the existing landscape to switch scenes.")
+                return
+            key = self.scene["background"].get("image")
+            layer["image"] = key if key in scenes.LANDSCAPES else next(iter(scenes.LANDSCAPES))
         if kind == "image":
             key = self.image()
             if not key:
@@ -398,6 +405,12 @@ class Studio:
                 self.model_fields(layer, values)
             else:
                 for key, spec in scenes.FIELDS[kind].items():
+                    if (
+                        kind == "landscape"
+                        and key in scenes.LANDSCAPE_EFFECTS
+                        and key not in scenes.LANDSCAPES[layer["image"]]
+                    ):
+                        continue
                     if key != "visible":
                         self.field(layer, key, spec, values[key])
         self.tools.show_all()
@@ -529,7 +542,7 @@ class Studio:
             add(self.fields, button("Edit Python", "square-terminal", lambda: self.program(layer)))
         elif key == "points":
             add(self.fields, button("Trace new outline", "scan", self.outline))
-        elif key == "image":
+        elif key == "image" and "enum" not in spec:
             add(self.fields, button("Replace image", "image", lambda: update(self.image() or value)))
         elif key in ("color", "shadow"):
             add(self.fields, add(box(), (label(key.capitalize(), "small"),), color_button(value, update)))
@@ -538,13 +551,20 @@ class Studio:
         elif spec.get("type") == "boolean":
             toggle = Gtk.Switch(active=value)
             toggle.connect("notify::active", lambda w, _: update(w.get_active()))
-            add(self.fields, add(box(), (label(gltf.effect_label(layer, key), "small"),), toggle))
+            title = key.capitalize() if layer["type"] == "landscape" else gltf.effect_label(layer, key)
+            add(self.fields, add(box(), (label(title, "small"),), toggle))
         elif "enum" in spec:
             combo = Gtk.ComboBoxText()
             for item in spec["enum"]:
                 combo.append(item, item)
             combo.set_active_id(value)
-            combo.connect("changed", lambda w: update(w.get_active_id()))
+
+            def choose(widget):
+                update(widget.get_active_id())
+                if layer["type"] == "landscape":
+                    self.properties()
+
+            combo.connect("changed", choose)
             add(self.fields, combo)
         else:
             field = entry(value, "Layer name" if key == "label" else "Text")

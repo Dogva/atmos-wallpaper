@@ -98,6 +98,76 @@
             "additionalProperties": false,
             "properties": {
               "type": {
+                "const": "landscape"
+              },
+              "image": {
+                "enum": [
+                  "beacon.jpg",
+                  "platform.jpg",
+                  "orbit.jpg"
+                ],
+                "description": "Artwork with a matching procedural simulation."
+              },
+              "water": {
+                "type": "boolean",
+                "default": true
+              },
+              "clouds": {
+                "type": "boolean",
+                "default": true
+              },
+              "lights": {
+                "type": "boolean",
+                "default": true
+              },
+              "foliage": {
+                "type": "boolean",
+                "default": true
+              },
+              "puddles": {
+                "type": "boolean",
+                "default": true
+              },
+              "rain": {
+                "type": "boolean",
+                "default": true
+              },
+              "mist": {
+                "type": "boolean",
+                "default": true
+              },
+              "speed": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4,
+                "default": 1
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "default": 1
+              },
+              "visible": {
+                "type": "boolean",
+                "default": true
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 48,
+                "default": ""
+              }
+            },
+            "required": [
+              "type",
+              "image"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
                 "const": "fireflies"
               },
               "x": {

@@ -594,6 +594,7 @@ impl Studio {
             ui.with_layout(e::Layout::right_to_left(e::Align::Center), |ui| {
                 ui.menu_button("+ Add", |ui| {
                     for kind in [
+                        "landscape",
                         "glow",
                         "ripples",
                         "beacon",
@@ -618,11 +619,23 @@ impl Studio {
                         "cutout",
                         "world",
                     ] {
+                        if kind == "landscape" && layers(&self.s).iter().any(|l| l["type"] == kind)
+                        {
+                            continue;
+                        }
                         if kind == "world" && world(&self.s).is_some() {
                             continue;
                         }
                         if ui.button(title(kind)).clicked() {
                             let mut new = json!({"type":kind});
+                            if kind == "landscape" {
+                                let bg = &self.s["background"];
+                                new["image"] = if landscape_effects(bg).is_empty() {
+                                    json!("beacon.jpg")
+                                } else {
+                                    bg["image"].clone()
+                                };
+                            }
                             if kind == "image" || kind == "world" {
                                 let Some(p) = choose() else { return };
                                 match import(&p) {
@@ -736,7 +749,7 @@ impl Studio {
         if self.idx < len
             && !matches!(
                 self.s["layers"][self.idx]["type"].as_str(),
-                Some("world" | "program")
+                Some("world" | "program" | "landscape")
             )
             && ui.button("Duplicate layer").clicked()
         {
@@ -818,6 +831,11 @@ impl Studio {
                     .map(str::to_string)
                     .unwrap_or_else(|| title(l["type"].as_str().unwrap()));
                 toggle(ui, l, "visible", &name);
+                if l["type"] == "landscape" && on(l, "visible") {
+                    for &field in landscape_effects(l) {
+                        toggle(ui, l, field, &title(field));
+                    }
+                }
             }
             if count == 0 {
                 ui.label("Open Studio to add layers.");
@@ -966,6 +984,12 @@ impl Studio {
                     }
                 } else {
                     caption(ui, &title(&kind));
+                    if kind == "landscape" {
+                        parameter(ui, l, "image", &spec["image"]);
+                        for &field in landscape_effects(l) {
+                            parameter(ui, l, field, &spec[field]);
+                        }
+                    }
                     for k in [
                         "label", "text", "format", "color", "shadow", "opacity", "size", "x", "y",
                         "width", "height", "speed", "count", "coverage", "flex", "ground",

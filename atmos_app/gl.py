@@ -181,7 +181,14 @@ class GL:
             for file, stage in [(vert, 0x8B31), (frag, 0x8B30)]:
                 path = Path(__file__).with_name("shaders") / file
                 text = path.read_bytes()
-                for include in ("common.glsl", "foliage.glsl"):
+                for include in (
+                    "common.glsl",
+                    "foliage.glsl",
+                    "landscape.glsl",
+                    "cape.glsl",
+                    "station.glsl",
+                    "valley.glsl",
+                ):
                     marker = f'//#include "{include}"'.encode()
                     if marker in text:
                         text = text.replace(marker, path.with_name(include).read_bytes())

@@ -185,7 +185,52 @@ class Geometry(Resources):
         g.BindVertexArray(0)
 
 
-class World(Resources):
+class Offscreen(Resources):
+    def target(self, w, h, depth=True, hdr=False):
+        g = self.gl
+        fbo = self.new("Framebuffers")
+        g.BindFramebuffer(FBO, fbo)
+        color = self.texture(w, h, 0x881A if depth or hdr else 0x8058, 0x1908, 0x1401)
+        g.FramebufferTexture2D(FBO, 0x8CE0, TEX, color, 0)
+        if depth:
+            z = self.texture(w, h, 0x81A6, 0x1902, 0x1405)
+            g.FramebufferTexture2D(FBO, 0x8D00, TEX, z, 0)
+        gltf.require(g.CheckFramebufferStatus(FBO) == 0x8CD5, "GPU framebuffer unavailable.")
+        return fbo, color, w, h
+
+    def begin(self, target):
+        fbo, _, w, h = target
+        g = self.gl
+        g.BindFramebuffer(FBO, fbo)
+        g.Viewport(0, 0, w, h)
+        g.Disable(DEPTH)
+        g.Disable(0x0BE2)
+        g.DepthMask(1)
+        g.Clear(0x4100)
+        g.BindVertexArray(self.empty)
+
+    def readback(self):
+        g = self.gl
+        self.surface.flush()
+        pixels = c.c_ubyte.from_buffer(self.surface.get_data())
+        g.ReadPixels(0, 0, self.width, self.height, 0x80E1, 0x1401, c.byref(pixels))
+        self.surface.mark_dirty()
+        g.BindFramebuffer(FBO, 0)
+
+    def draw(self, ctx, t, wind, w, h, alpha):
+        if self.last != t:
+            with self.gl.current():
+                self.frame(t, wind)
+            self.last = t
+        ctx.save()
+        ctx.scale(w / self.width, h / self.height)
+        ctx.set_source_surface(self.surface)
+        ctx.get_source().set_extend(cairo.EXTEND_PAD)
+        ctx.paint_with_alpha(alpha)
+        ctx.restore()
+
+
+class World(Offscreen):
     def __init__(self, layer, w, h, seed):
         self.layer = layer
         self.model = gltf.load(layer["model"])
@@ -212,29 +257,6 @@ class World(Resources):
             g.BindFramebuffer(FBO, 0)
             self.last = None
 
-    def target(self, w, h, depth=True, hdr=False):
-        g = self.gl
-        fbo = self.new("Framebuffers")
-        g.BindFramebuffer(FBO, fbo)
-        color = self.texture(w, h, 0x881A if depth or hdr else 0x8058, 0x1908, 0x1401)
-        g.FramebufferTexture2D(FBO, 0x8CE0, TEX, color, 0)
-        if depth:
-            z = self.texture(w, h, 0x81A6, 0x1902, 0x1405)
-            g.FramebufferTexture2D(FBO, 0x8D00, TEX, z, 0)
-        gltf.require(g.CheckFramebufferStatus(FBO) == 0x8CD5, "GPU framebuffer unavailable.")
-        return fbo, color, w, h
-
-    def begin(self, target):
-        fbo, _, w, h = target
-        g = self.gl
-        g.BindFramebuffer(FBO, fbo)
-        g.Viewport(0, 0, w, h)
-        g.Disable(DEPTH)
-        g.Disable(0x0BE2)
-        g.DepthMask(1)
-        g.Clear(0x4100)
-        g.BindVertexArray(self.empty)
-
     def frame(self, t, wind):
         if self.model.projection and self.model.projection.simulated:
             if not hasattr(self, "weather"):
@@ -260,11 +282,7 @@ class World(Resources):
             u("bloom", self.layer["lights"])
             u("stepUV", 1 / self.width, 1 / self.height)
             g.DrawArrays(4, 0, 3)
-        self.surface.flush()
-        pixels = c.c_ubyte.from_buffer(self.surface.get_data())
-        g.ReadPixels(0, 0, self.width, self.height, 0x80E1, 0x1401, c.byref(pixels))
-        self.surface.mark_dirty()
-        g.BindFramebuffer(FBO, 0)
+        self.readback()
 
     def draw_mesh(self, part):
         if part["indices"]:
@@ -375,15 +393,3 @@ class World(Resources):
                 if layer[kind]:
                     u("rain", kind == "rain")
                     g.DrawArrays(4, 0, 6 * round(count * layer["density"]))
-
-    def draw(self, ctx, t, wind, w, h, alpha):
-        if self.last != t:
-            with self.gl.current():
-                self.frame(t, wind)
-            self.last = t
-        ctx.save()
-        ctx.scale(w / self.width, h / self.height)
-        ctx.set_source_surface(self.surface)
-        ctx.get_source().set_extend(cairo.EXTEND_PAD)
-        ctx.paint_with_alpha(alpha)
-        ctx.restore()

@@ -84,7 +84,22 @@ PARTICLES = {
     "size": number(1, 0.1, 4),
     **SPEED,
 }
+# The masks and light positions in each simulation are authored for this plate.
+LANDSCAPES = {
+    "beacon.jpg": ("water", "clouds"),
+    "platform.jpg": ("lights", "foliage", "puddles", "rain"),
+    "orbit.jpg": ("clouds", "mist"),
+}
+LANDSCAPE_EFFECTS = dict.fromkeys(effect for fields in LANDSCAPES.values() for effect in fields)
 KINDS = {
+    "landscape": {
+        "image": {
+            "enum": list(LANDSCAPES),
+            "description": "Artwork with a matching procedural simulation.",
+        },
+        **{key: {"type": "boolean", "default": True} for key in LANDSCAPE_EFFECTS},
+        **SPEED,
+    },
     **{name: PARTICLES for name in ["fireflies", "snow", "rain", "petals", "stars", "glints"]},
     "ripples": PARTICLES,
     "beacon": {**POSITION, "size": number(1, 0.05, 3), **SPEED},
@@ -190,7 +205,7 @@ KINDS["rain"] = {**PARTICLES, "splashes": {"type": "boolean", "default": False},
 FIELDS = {
     kind: {
         **props,
-        **({} if kind in ("image", "program", "cutout", "world") else {"color": COLOR}),
+        **({} if kind in ("image", "program", "cutout", "world", "landscape") else {"color": COLOR}),
         "opacity": number(0.35 if kind in ("tint", "glow") else 1),
         "visible": {"type": "boolean", "default": True},
         "label": {"type": "string", "maxLength": 48, "default": ""},
@@ -216,7 +231,13 @@ BACKGROUND = {
         ),
     ]
 }
-REQUIRED_FIELDS = {"world": ["model"], "image": ["image"], "program": ["code"], "cutout": ["points"]}
+REQUIRED_FIELDS = {
+    "landscape": ["image"],
+    "world": ["model"],
+    "image": ["image"],
+    "program": ["code"],
+    "cutout": ["points"],
+}
 SCHEMA = object_spec(
     {
         "name": {"type": "string", "minLength": 1, "maxLength": 72, "pattern": r"\S"},
@@ -257,6 +278,10 @@ def motion(scene):
     rate = "still"
     for layer in scene["layers"]:
         if not layer.get("visible", True) or layer.get("opacity") == 0:
+            continue
+        if layer["type"] == "landscape" and not any(
+            layer.get(key, True) for key in LANDSCAPES[layer["image"]]
+        ):
             continue
         if layer["type"] == "clock":
             rate = "clock"
@@ -342,6 +367,8 @@ def validate(scene):
             layer["count"] = int(layer["count"])
     if "seed" in scene.get("weather", {}):
         scene["weather"]["seed"] = int(scene["weather"]["seed"])
+    if sum(layer["type"] == "landscape" for layer in scene["layers"]) > 1:
+        raise ValueError("Use one simulated landscape per scene.")
     if sum(layer["type"] == "world" for layer in scene["layers"]) > 1:
         raise ValueError("Use one 3D environment per scene.")
     if sum(layer["type"] == "program" for layer in scene["layers"]) > 1:

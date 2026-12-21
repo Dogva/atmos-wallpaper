@@ -6,6 +6,10 @@ The Rust editor uses egui and OpenGL. A separate process owns the desktop surfac
 
 The camera projection path retains the existing simulation kernels in C and GLSL shaders. The Windows shell helpers are also compiled from C. This keeps the scene assets and shader inputs compatible. The native player caps the internal 3D render at 2560 pixels on the longest side and 3,686,400 pixels in total, then scales to the monitor. Studio uses a smaller live preview. GPU overlays and the native Koi Pond effect can differ from 0.3.0. Third-party Python layers are unsupported. Files using those layers remain on disk for the classic app.
 
+## Illustrated landscapes
+
+Open **Ember Cape**, **Last Train** or **Far Side** and try **Quick controls**. Studio offers per-effect switches, playback speed and wind settings. Each landscape uses a shader calibrated to its own bundled image. The desktop draws it directly on the GPU. A saved copy retains its switches.
+
 ## Monitor identity
 Choose individual screens to keep a wallpaper off other docks. **All monitors** includes future connections. The CLI resolves the current monitor number to an ID before applying changes. Studio follows the selected ID and shows **Disconnected** when it disappears. A different display with the same number gets no individual assignment.
 

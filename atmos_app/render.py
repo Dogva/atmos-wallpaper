@@ -336,7 +336,7 @@ def paint(ctx, layer, elapsed, w, h, data, wind):
     a, size = layer["opacity"], layer.get("size", 1)
     t = elapsed * layer.get("speed", 0)
     ctx.set_source_rgba(*color, a)
-    if kind == "world":
+    if kind in ("world", "landscape"):
         data.draw(ctx, t, wind, w, h, a)
     elif kind == "cutout":
         ctx.save()
@@ -438,7 +438,11 @@ class Renderer:
                 continue
             data = None
             seed = self.wind.seed + 172 + index
-            if layer["type"] == "world":
+            if layer["type"] == "landscape":
+                from .landscape import Landscape
+
+                data = Landscape(layer, self.width, self.height)
+            elif layer["type"] == "world":
                 from .world import World
 
                 data = World(layer, self.width, self.height, seed)

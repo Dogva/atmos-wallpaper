@@ -27,6 +27,16 @@ Use `./atmos show lantern-lake` and `./atmos objects lantern-lake` for examples.
 
 An open Library refreshes when it receives focus. Playback controls are `status`, `pause`, `resume` and `stop`. Stop reveals the previous desktop. Use `./atmos toggle ID rain off` or `./atmos toggle ID clouds on` to change a saved effect. A label or zero-based index targets one layer. A type affects all matching layers. Toggling a starter creates a new copy and returns its ID. Toggling a running scene also updates playback.
 
+## Illustrated landscapes
+
+`./atmos show ember-cape`, `./atmos show last-train` and `./atmos show far-side` have a single `landscape` layer. It uses the matching bundled artwork. Keep one landscape per scene, with optional overlays above it. The supported switches depend on the image.
+
+- `beacon.jpg` supports `water` and `clouds`.
+- `platform.jpg` supports `lights`, `foliage`, `puddles` and `rain`.
+- `orbit.jpg` supports `clouds` and `mist`.
+
+Use `./atmos toggle ID landscape.water off` to target the landscape alone. Each switch defaults to on. Setting `speed` to zero holds a still frame. Use the scene weather to adjust wind, gusts and seed. To check a draft, render at 2 and 8 seconds and test individual switches.
+
 ## Local MCP
 
 Use **Agent tools → Copy MCP configuration** for the actual absolute path. The server runs as `/absolute/path/to/atmos mcp` over stdio. It exposes these ten tools.

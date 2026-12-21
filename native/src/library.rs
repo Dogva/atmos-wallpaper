@@ -41,9 +41,17 @@ pub const WORLD: [&str; 11] = [
     "spin",
     "animation",
 ];
+pub fn landscape_effects(layer: &V) -> &'static [&'static str] {
+    match layer["image"].as_str() {
+        Some("beacon.jpg") => &["water", "clouds"],
+        Some("platform.jpg") => &["lights", "foliage", "puddles", "rain"],
+        Some("orbit.jpg") => &["clouds", "mist"],
+        _ => &[],
+    }
+}
 pub fn on(l: &V, k: &str) -> bool {
     l[k].as_bool()
-        .unwrap_or(!matches!(k, "rain" | "fireflies" | "drift"))
+        .unwrap_or_else(|| l["type"] == "landscape" || !matches!(k, "rain" | "fireflies" | "drift"))
 }
 pub fn n(v: &V, k: &str, d: f32) -> f32 {
     v[k].as_f64().map_or(d, |x| x as f32)
@@ -80,6 +88,7 @@ pub fn moving(s: &V) -> bool {
                         WORLD.iter().any(|k| on(l, k))
                     }
                 }
+                "landscape" => landscape_effects(l).iter().any(|k| on(l, k)),
                 "orb" | "tint" | "image" | "cutout" | "text" | "hills" | "clock" => false,
                 _ => n(l, "speed", 1.) > 0.,
             }
@@ -298,6 +307,14 @@ pub fn validate(s: &V) -> Result<()> {
         layers(s).iter().filter(|l| l["type"] == "world").count() <= 1,
         "One world per scene"
     );
+    ensure!(
+        layers(s)
+            .iter()
+            .filter(|l| l["type"] == "landscape")
+            .count()
+            <= 1,
+        "One landscape per scene"
+    );
     for l in layers(s).iter().chain([&s["background"]]) {
         if l["type"] == "program" && l["code"] != include_str!("../../examples/koi-pond.py") {
             bail!("This scene uses Python. Open it in Atmos 0.3.0.")
@@ -410,6 +427,7 @@ pub fn prefs(v: &V) -> Result<()> {
         &serde_json::to_vec_pretty(v)?,
     )
 }
+#[derive(Clone, Copy, PartialEq)]
 pub struct Wind {
     pub seed: u32,
     pub layer: u32,

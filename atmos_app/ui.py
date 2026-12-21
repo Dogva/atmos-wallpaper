@@ -315,8 +315,8 @@ class App(Gtk.Window):
         star = self.selected in self.prefs["favorites"]
         world = next((layer for layer in scene["layers"] if layer["type"] == "world"), None)
         effects = None
-        if world:
-            effects = button("3D effects", "layers", cls="glass big")
+        if world or any(l["type"] == "landscape" for l in scene["layers"]):
+            effects = button("3D effects" if world else "Effects", "layers", cls="glass big")
             effects.connect("clicked", self.quick_controls)
         favorite = button(
             "",
@@ -427,7 +427,9 @@ class App(Gtk.Window):
         layers = self.items[self.selected]["layers"]
         world = next((layer for layer in layers if layer["type"] == "world"), None)
         extras = gltf.controls(world) if world else []
-        view.set_size_request(270, min(330, 35 * (len(layers) + len(extras))))
+        landscape = next((l for l in layers if l["type"] == "landscape"), None)
+        fields = scenes.LANDSCAPES[landscape["image"]] if landscape else ()
+        view.set_size_request(270, min(330, 35 * (len(layers) + len(extras) + len(fields))))
         add(shell, view, label("Changes save automatically.", "muted small"))
 
         def update(switch, _, index):
@@ -437,6 +439,10 @@ class App(Gtk.Window):
             self.preview.scene = self.items[self.selected]
             self.preview.refresh()
 
+        for field in fields:
+            switch = Gtk.Switch(active=landscape.get(field, True))
+            switch.connect("notify::active", update, "landscape." + field)
+            add(choices, add(box(8), (label(field.capitalize()),), switch))
         for field in extras:
             switch = Gtk.Switch(active=world.get(field, gltf.DEFAULTS[field]))
             switch.connect("notify::active", update, "world." + field)

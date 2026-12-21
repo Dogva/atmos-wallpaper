@@ -74,6 +74,18 @@ class DesktopTests(unittest.TestCase):
             [sys.executable, "-c", UI_TEST], cwd=scenes.ROOT, env=self.env, timeout=15, check=True
         )
 
+    def test_landscape_playback(self):
+        try:
+            for key in ("last-train", "ember-cape", "far-side"):
+                self.assertEqual(self.cli("apply", key)["motion"], "animated")
+                self.assertEqual(self.cli("status")["id"], key)
+            saved = self.cli("toggle", "far-side", "landscape.mist", "off")["id"]
+            self.assertEqual(self.cli("status")["id"], saved)
+            self.cli("toggle", saved, "clouds", "off")
+            self.assertEqual(self.cli("status")["motion"], "still")
+        finally:
+            self.cli("stop")
+
     def test_wallpaper_import(self):
         subprocess.run(
             [sys.executable, "-c", IMPORT_TEST], cwd=scenes.ROOT, env=self.env, timeout=15, check=True

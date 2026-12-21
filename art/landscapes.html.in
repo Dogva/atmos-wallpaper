@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atmos – Live landscapes</title>
+<style>
+  :root{color-scheme:light dark}
+  *{box-sizing:border-box}
+  body{margin:0;color:var(--foreground,CanvasText);font:14px var(--font-sans,system-ui)}
+  main{max-width:1400px;margin:auto}
+  nav,footer,.effects,.weather,#scenes{display:flex;align-items:center;gap:10px}
+  nav,footer{justify-content:space-between}
+  nav{margin:0 0 11px}
+  footer{margin-top:12px;flex-wrap:wrap;row-gap:14px}
+  button{color:inherit;background:none;font:inherit;font-weight:540;border:0;cursor:pointer}
+  #scenes{gap:4px}
+  #scenes button{padding:8px 12px;border-radius:9px}
+  #scenes button[aria-pressed=true]{background:#207d801e;color:light-dark(#006563,#75e4d1)}
+  button:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
+  .icon{border:1px solid var(--border,#8886);border-radius:50%;height:32px;width:32px;display:grid;place-items:center}
+  #stage{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:16/9;background:#142034}
+  canvas{display:block;width:100%;height:100%}
+  #notice{position:absolute;inset:auto 0 0;padding:14px;color:white;background:#0c1734ca}
+  .weather,.effects{font-size:13px;gap:14px}
+  .weather{gap:9px}
+  .effects label,.weather label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  input{margin:0;cursor:pointer;accent-color:light-dark(#007b77,#5ddac7)}
+  input[type=checkbox]{width:16px;height:16px}
+  input[type=range]{width:114px}
+  output{min-width:40px;font-variant-numeric:tabular-nums;text-align:right}
+  @media(max-width:570px){
+    #scenes button{padding:8px 7px;font-size:13px}
+    #scenes,.effects{gap:6px}
+    nav{gap:4px}
+    .effects{width:100%;justify-content:space-between;font-size:12px}
+    .weather{width:100%}
+    .weather label,.weather input{flex:1}
+  }
+</style>
+<main>
+  <nav>
+    <div id="scenes" role="group" aria-label="Scenes"></div>
+    <button id="pause" class="icon" aria-label="Pause simulation">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h3v12H3zM10 2h3v12h-3z"/></svg>
+    </button>
+  </nav>
+  <div id="stage"><canvas width="960" height="540" aria-label="Live landscape"></canvas><div id="notice" hidden></div></div>
+  <footer>
+    <div class="effects" role="group" aria-label="Simulations"></div>
+    <div class="weather">
+      <label>Wind <input id="wind" type="range" min="-1" max="1" step="0.01"></label><output for="wind"></output>
+    </div>
+  </footer>
+</main>
+<script>
+const scenes = /*SCENES*/[];
+const el = selector => document.querySelector(selector);
+const canvas = el('canvas'), wind = el('#wind'), pause = el('#pause');
+const gl = canvas.getContext('webgl2', {alpha:false, antialias:false});
+let active, playing=true, last=0;
+function fail(message) {
+  el('#notice').textContent=message;
+  el('#notice').hidden=false;
+  console.error(message);
+}
+function compile(type, source) {
+  const shader=gl.createShader(type);
+  gl.shaderSource(shader,source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+  return shader;
+}
+async function setup(scene) {
+  const image=new Image();
+  image.src='data:image/jpeg;base64,'+scene.image;
+  await image.decode();
+  const program=gl.createProgram();
+  const vertex=compile(gl.VERTEX_SHADER,`#version 300 es
+    out vec2 uv;
+    void main(){
+      uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+      gl_Position=vec4(uv.x*2.-1.,1.-uv.y*2.,0.,1.);
+    }`);
+  const fragment=compile(gl.FRAGMENT_SHADER,scene.source);
+  for(const s of [vertex,fragment]) {gl.attachShader(program,s); gl.deleteShader(s)}
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  scene.program=program;
+  scene.uniform={};
+  for(let i=0;i<gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);i++){
+    const {name}=gl.getActiveUniform(program,i);
+    scene.uniform[name]=gl.getUniformLocation(program,name);
+  }
+  scene.tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,scene.tex);
+  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  scene.time=0;
+  scene.travel=0;
+}
+// Sample the same seeded gust field as the desktop. Integrate displacement
+// over live input so changing the slider doesn't teleport a cloud bank.
+function hash(i){
+  for(let n=0;n<2;n++)i=Math.imul(i^(i>>>16),0x45d9f3b);
+  return ((i^(i>>>16))>>>0)/4294967296;
+}
+function noise(seed,t){
+  const n=Math.floor(t),f=t-n,a=hash(seed+n);
+  return 2*(a+(hash(seed+n+1)-a)*f*f*(3-2*f))-1;
+}
+function velocity({wind,gusts,seed},t){
+  return wind+gusts*(noise(seed,t/3.5)+.45*noise(seed+200,t/1.1)+.12*noise(seed+500,t/.37));
+}
+function render(dt=0) {
+  if(!active?.tex)return;
+  const s=active,q=s.uniform;
+  dt*=s.speed;
+  s.travel+=velocity(s.weather,s.time+dt/2)*dt;
+  s.time+=dt;
+  gl.useProgram(s.program);
+  gl.bindTexture(gl.TEXTURE_2D,s.tex);
+  gl.uniform1i(q.photo,0);
+  gl.uniform2f(q.res,canvas.width,canvas.height);
+  gl.uniform1f(q.opacity,1);
+  gl.uniform1f(q.t,s.time);
+  gl.uniform1f(q.wind,velocity(s.weather,s.time));
+  gl.uniform1f(q.travel,s.travel);
+  for(const [k,v] of Object.entries(s.effects)) gl.uniform1i(q['show_'+k],v);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+function changeWind(){
+  active.weather.wind=Number(wind.value);
+  el('output').textContent=(wind.value>0?'+':'')+active.weather.wind.toFixed(2);
+  render();
+}
+function select(s) {
+  active=s;
+  last=0;
+  for (const scene of scenes) scene.button.setAttribute('aria-pressed',scene===s);
+  canvas.setAttribute('aria-label',s.name);
+  el('.effects').replaceChildren();
+  for(const name of Object.keys(s.effects)){
+    const label=document.createElement('label'),check=document.createElement('input');
+    check.type='checkbox';
+    check.checked=s.effects[name];
+    check.onchange=()=>{s.effects[name]=check.checked;render()};
+    label.append(check,name[0].toUpperCase()+name.slice(1));
+    el('.effects').append(label);
+  }
+  wind.value=s.weather.wind;
+  changeWind();
+  s.ready??=setup(s);
+  s.ready.then(()=>{if(active===s)render()}).catch(err=>fail(err.message));
+}
+function tick(now){
+  if(playing&&(!last||now-last>=1000/32)){
+    render(last?Math.min(.25,(now-last)/1000):0);
+    last=now;
+  }
+  requestAnimationFrame(tick);
+}
+pause.onclick=()=>{
+  playing=!playing;
+  last=0;
+  pause.setAttribute('aria-label',playing?'Pause simulation':'Resume simulation');
+  pause.querySelector('path').setAttribute('d',playing?'M3 2h3v12H3zM10 2h3v12h-3z':'M3 1L15 8 3 15Z');
+};
+wind.oninput=changeWind;
+if(gl){
+  // Scale up on a wide screen, keeping the inline demo inexpensive.
+  new ResizeObserver(()=>{
+    const units=Math.max(40,Math.min(100,Math.ceil(canvas.clientWidth*devicePixelRatio/16)));
+    canvas.width=16*units;
+    canvas.height=9*units;
+    gl.viewport(0,0,canvas.width,canvas.height);
+    render();
+  }).observe(el('#stage'));
+  for(const s of scenes){
+    const b=s.button=document.createElement('button');
+    b.textContent=s.name;b.onclick=()=>select(s);el('#scenes').append(b);
+  }
+  select(scenes[0]);
+  requestAnimationFrame(tick);
+}else fail('Live landscapes require WebGL 2. Open this file in a browser with hardware acceleration enabled.');
+</script>
+</html>

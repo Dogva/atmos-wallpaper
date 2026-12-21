@@ -11,6 +11,8 @@ custom Python in this build. The bundled koi example uses a native effect.
 5. Use `save draft.json` to create a scene. Use `--replace ID` only to update a custom scene deliberately. Use `toggle ID world.rain off` or `toggle ID world.clouds on` for individual effects.
 6. Use `status` for display numbers. Only when requested, use `apply ID --monitor 2`. Pause, resume and stop accept the same monitor option. Omitting it targets all displays. Each monitor reports fit and zoom. Fit at 100% shows the full scene. Change framing per display in Settings. On 16:10 displays, supported projection scenes render more sky above the image. Use render with --width 1920 --height 1200 to check placement.
 
+For illustrated landscapes, open **Quick controls** or use `atmos-cli.exe toggle ID landscape.clouds off`. Ember Cape supports water and clouds. Last Train supports lights, foliage, puddles and rain. Far Side supports clouds and mist.
+
 Settings in Atmos.exe copies the stdio MCP configuration. The command is
 `atmos-cli.exe mcp`. Tools include library, read_scene, scene_fields, import_model,
 model_objects, import_photo, preview, save_scene, toggle_layer and playback.

@@ -33,6 +33,27 @@ fn saved_model_and_independent_edits() {
     let all = run(p, &["list"]);
     assert_eq!(all.as_array().unwrap().len(), starters + 2);
 }
+
+#[test]
+fn landscape_switches_preserve_starters_and_stop_when_idle() {
+    let home = tempfile::tempdir().unwrap();
+    let p = home.path();
+    let copy = run(p, &["toggle", "ember-cape", "landscape.water", "off"]);
+    let id = copy["id"].as_str().unwrap();
+    assert_ne!(id, "ember-cape");
+    assert_eq!(run(p, &["show", id])["layers"][0]["water"], false);
+    assert!(run(p, &["show", "ember-cape"])["layers"][0]["water"].is_null());
+    run(p, &["toggle", id, "clouds", "off"]);
+    let items = run(p, &["list"]);
+    let item = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id)
+        .unwrap();
+    assert_eq!(item["motion"], "still");
+}
+
 #[test]
 #[ignore = "Requires an OpenGL 3.3 EGL context"]
 fn render_included_scenes() {

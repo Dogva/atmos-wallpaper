@@ -35,6 +35,7 @@
       "properties": {
         "layer": {
           "enum": [
+            "landscape",
             "fireflies",
             "snow",
             "rain",

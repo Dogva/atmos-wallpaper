@@ -7,14 +7,15 @@ A live wallpaper editor and player for Windows and Linux. Animate photos and 3D 
 | Last Train | Ember Cape | Far Side |
 | --- | --- | --- |
 | ![A mountain station at dusk](assets/wallpapers/platform.jpg) | ![A lighthouse at sunset](assets/wallpapers/beacon.jpg) | ![An astronaut beneath a ringed planet](assets/wallpapers/orbit.jpg) |
-| Near and distant rain falls into expanding puddle rings. | A lighthouse sweeps the bay as gulls pass over the sparkling sea. | Meteors streak behind a shifting aurora above the icy ridge. |
+| Gusts bend the branches. Each lamp changes its reflections in the wet platform and puddles. | Wind moves two cloud layers. Waves break the sun’s reflection into moving bands. | High clouds cross the sky while mist flows through three mountain passes. |
 
-Open a scene in the library and switch layers on and off. In Studio, use **Add** to try the same effects on your own artwork.
+These three **Landscape** scenes run their own OpenGL 3.3 simulations. The artwork supplies the fixed landmarks. The renderer computes the moving surfaces, light and atmosphere at playback time. Each simulation follows the contours of its specific illustration.
 
-- **Ripples** spreads rings across a rectangular area. Place it over water, then adjust count and size.
-- **Beacon** projects two rotating beams. Position the center on a lamp and use size to set the reach.
-- **Aurora** blends the lower edge color into the shadow color above. Adjust width and height to frame the sky.
-- **Meteors** sends a streak across the selected area every few seconds. Place it below a cutout to hide trails behind foreground objects.
+In the library, open **Effects** on Linux or **Quick controls** in the native Windows app. In Studio, select the landscape layer to adjust speed and individual effects. Switch off rain in **Last Train** to see the reflected lights more clearly. Change the wind to see the leaves respond.
+
+For a standalone preview, run `python3 art/preview_landscapes.py` in this checkout. Open `dist/previews/landscapes.html` in a WebGL 2 browser. It includes the images and shaders and runs offline.
+
+For your own artwork, Studio also offers independent layers such as **Ripples**, **Beacon**, **Aurora** and **Meteors**.
 
 Atmos keeps the original Drift library paths for compatibility.
 

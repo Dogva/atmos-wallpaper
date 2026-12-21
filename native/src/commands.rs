@@ -58,7 +58,11 @@ pub fn toggle(id: &str, name: &str, visible: bool) -> Result<V> {
     let mut updated = 0;
     for (i, l) in s["layers"].as_array_mut().unwrap().iter_mut().enumerate() {
         let field = name.strip_prefix("world.").unwrap_or(name);
-        if l["type"] == "world" && (WORLD.contains(&field) || EFFECTS.contains(&field)) {
+        let effect = name.strip_prefix("landscape.").unwrap_or(name);
+        if l["type"] == "landscape" && landscape_effects(l).contains(&effect) {
+            l[effect] = json!(visible);
+            updated += 1
+        } else if l["type"] == "world" && (WORLD.contains(&field) || EFFECTS.contains(&field)) {
             l[field] = json!(visible);
             updated += 1
         } else if l["type"] == name || l["label"] == name || i.to_string() == name {

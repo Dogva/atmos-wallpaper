@@ -214,15 +214,37 @@ impl Shader {
         unsafe {
             let id = CreateProgram();
             for (src, kind) in [(v, VERTEX_SHADER), (f, FRAGMENT_SHADER)] {
-                let text = src
-                    .replace(
+                let mut text = std::borrow::Cow::Borrowed(src);
+                for (marker, body) in [
+                    (
                         "//#include \"common.glsl\"",
                         include_str!("../../atmos_app/shaders/bluehour/common.glsl"),
-                    )
-                    .replace(
+                    ),
+                    (
                         "//#include \"foliage.glsl\"",
                         include_str!("../../atmos_app/shaders/bluehour/foliage.glsl"),
-                    );
+                    ),
+                    (
+                        "//#include \"landscape.glsl\"",
+                        include_str!("../../atmos_app/shaders/landscape.glsl"),
+                    ),
+                    (
+                        "//#include \"cape.glsl\"",
+                        include_str!("../../atmos_app/shaders/cape.glsl"),
+                    ),
+                    (
+                        "//#include \"station.glsl\"",
+                        include_str!("../../atmos_app/shaders/station.glsl"),
+                    ),
+                    (
+                        "//#include \"valley.glsl\"",
+                        include_str!("../../atmos_app/shaders/valley.glsl"),
+                    ),
+                ] {
+                    if text.contains(marker) {
+                        text = text.replace(marker, body).into();
+                    }
+                }
                 let shader = CreateShader(kind);
                 ShaderSource(shader, 1, &text.as_ptr().cast(), &(text.len() as i32));
                 CompileShader(shader);

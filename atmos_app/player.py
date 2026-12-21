@@ -266,12 +266,20 @@ def toggle(key, selector, visible):
     ]
     effect = selector.casefold().removeprefix("world.")
     worlds = [layer for layer in scene["layers"] if layer["type"] == "world" and effect in gltf.EFFECTS]
-    if not selector or not (candidates or worlds):
+    field = selector.casefold().removeprefix("landscape.")
+    landscapes = [
+        layer
+        for layer in scene["layers"]
+        if layer["type"] == "landscape" and field in scenes.LANDSCAPES[layer["image"]]
+    ]
+    if not selector or not (candidates or worlds or landscapes):
         raise ValueError("No matching layer. Use its type, label or zero-based layer index.")
     for layer in candidates:
         layer["visible"] = visible
     for world in worlds:
         world[effect] = visible
+    for layer in landscapes:
+        layer[field] = visible
     saved_id = scenes.save(scene, None if key in scenes.STARTERS else key)
     update_active(key, saved_id)
-    return {"id": saved_id, "updated": len(candidates) + len(worlds), "visible": visible}
+    return {"id": saved_id, "updated": len(candidates) + len(worlds) + len(landscapes), "visible": visible}
