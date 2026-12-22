@@ -1201,12 +1201,10 @@ impl Studio {
         let r = self.renderer.as_mut().unwrap();
         let now = Instant::now();
         let elapsed = (now - self.last_frame).as_secs_f64();
-        let fps = self.prefs["fps"].as_f64().unwrap_or(24.).clamp(1., 60.);
-        let running = self.playing && moving(to_show);
-        if running {
-            ctx.request_repaint_after(Duration::from_secs_f64((1. / fps - elapsed).max(0.001)))
-        }
-        let clock_only = self.playing && !running && clock_visible(to_show);
+        let fps = frame_limit(&self.prefs, self.status["on_battery"] == true) as f64;
+        let playing = self.playing && (ctx.input(|i| i.focused) || !on(&self.prefs, "low_impact"));
+        let running = playing && moving(to_show);
+        let clock_only = playing && !running && clock_visible(to_show);
         let tick = clock_only && now >= self.clock_due;
         if clock_only {
             if tick || changed || rebuild {
@@ -1272,6 +1270,12 @@ impl Studio {
                 unsafe { gl::BindFramebuffer(gl::FRAMEBUFFER, 0) }
             }
             self.last = to_show.clone();
+        }
+        if running {
+            // Schedule after updating last_frame, avoiding an extra UI redraw
+            // immediately after each new animation frame.
+            let next = self.last_frame + Duration::from_secs_f64(1. / fps);
+            ctx.request_repaint_after(next.saturating_duration_since(Instant::now()));
         }
         Ok(self.texture.unwrap().0)
     }
@@ -1707,14 +1711,18 @@ impl Studio {
             ui.label(Text::new("Restores each monitor’s last wallpaper at sign-in. With no wallpaper assigned, the library opens.").size(12.).color(MUTED));
         }
         caption(ui, "Playback");
+        toggle(ui, &mut self.prefs, "low_impact", "Low impact");
+        if on(&self.prefs, "low_impact") {
+            ui.label(Text::new("Up to 15 FPS, or 10 on battery. Animated wallpapers use up to 1080p and the preview rests when you switch apps.").color(MUTED).size(12.));
+        }
         ui.horizontal(|ui| {
             ui.label("Frame limit");
             for fps in [10, 15, 24, 30, 45, 60] {
+                if fps > 15 && on(&self.prefs, "low_impact") {
+                    continue;
+                }
                 if ui
-                    .selectable_label(
-                        self.prefs["fps"].as_u64().unwrap_or(24) == fps,
-                        format!("{fps}"),
-                    )
+                    .selectable_label(frame_limit(&self.prefs, false) == fps, format!("{fps}"))
                     .clicked()
                 {
                     self.prefs["fps"] = json!(fps)

@@ -71,6 +71,19 @@ mod tests {
     use library::*;
     use serde_json::json;
     #[test]
+    fn low_impact_by_default_and_never_raises_a_user_limit() {
+        assert_eq!(frame_limit(&json!({}), false), 15);
+        assert_eq!(frame_limit(&json!({"fps":60}), true), 10);
+        assert_eq!(frame_limit(&json!({"fps":8}), false), 8);
+        assert_eq!(
+            frame_limit(&json!({"fps":30, "low_impact":false}), true),
+            30
+        );
+        assert_eq!(frame_limit(&json!({"fps":0}), true), 1);
+        assert!(on(&json!({}), "auto_pause"));
+        assert!(!on(&json!({"auto_pause":false}), "auto_pause"));
+    }
+    #[test]
     fn rejects_untrusted_paths_and_scripts() {
         for path in ["../scene", "..", "dir/scene", "x:y", r"C:\file", "a.json"] {
             assert!(scene_path(path).is_err());

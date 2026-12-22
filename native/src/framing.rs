@@ -59,15 +59,34 @@ impl Framing {
             (height * scale).round().max(2.) as _,
         )
     }
+    // Limit only the animated desktop, keeping the aspect and the placement
+    // calculation independent of the internal framebuffer size.
+    pub fn render_size(self, s: &Value, screen: (i32, i32), low_impact: bool) -> (i32, i32) {
+        let (w, h) = self.dimensions(s, screen);
+        if !low_impact || !library::moving(s) || w * h <= 1920 * 1080 {
+            return (w, h);
+        }
+        let scale = (1920. * 1080. / (w * h) as f64).sqrt();
+        (
+            (w as f64 * scale).round().max(2.) as _,
+            (h as f64 * scale).round().max(2.) as _,
+        )
+    }
     // Allow a taller sky for projections with a live cloud volume. The
     // calibrated camera spans the same width and stays anchored to the ground.
-    pub fn sky_size(self, camera: (i32, i32), screen: (i32, i32)) -> (i32, i32, i32) {
+    pub fn sky_size(
+        self,
+        camera: (i32, i32),
+        screen: (i32, i32),
+        low_impact: bool,
+    ) -> (i32, i32, i32) {
         let (w, h) = camera;
         let height = w as f64 * screen.1 as f64 / screen.0 as f64;
         if self.fill || height < h as f64 + 1. || height > h as f64 * 1.4 {
             return (w, h, h);
         }
-        let scale = (3686400. / (height * w as f64)).sqrt().min(1.);
+        let budget = if low_impact { 1920. * 1080. } else { 3686400. };
+        let scale = (budget / (height * w as f64)).sqrt().min(1.);
         let width = (w as f64 * scale).round().max(2.) as i32;
         let total = (height * scale).round().max(2.) as i32;
         let camera_height = (h as f64 * scale).round().max(2.) as i32;
@@ -121,22 +140,53 @@ mod tests {
         serde_json::json!({"aspect":16./9., "layers":[{"type":"world"}]})
     }
     #[test]
+    fn playback_budget_preserves_framing_stills_and_exports() {
+        let fit = Framing::default();
+        let mut scene = library::START["last-train"].clone();
+        let screen = (3840, 2160);
+        assert_eq!(fit.render_size(&scene, screen, true), (1920, 1080));
+        assert_eq!(fit.render_size(&scene, screen, false), screen);
+        assert_eq!(fit.render_size(&scene, (1280, 720), true), (1280, 720));
+        let fill = Framing {
+            fill: true,
+            zoom: 100,
+        };
+        assert_eq!(fill.render_size(&scene, (2560, 1600), true), (1920, 1080));
+        scene["layers"][0]["speed"] = 0.into();
+        assert_eq!(fit.render_size(&scene, screen, true), screen);
+    }
+    #[test]
     fn extend_sky_without_cropping_or_zooming() {
         let fit = Framing::default();
         let camera = (1920, 1080);
-        assert_eq!(fit.sky_size(camera, (1920, 1200)), (1920, 1200, 1080));
-        assert_eq!(fit.sky_size(camera, (1920, 1080)), (1920, 1080, 1080));
-        assert_eq!(fit.sky_size(camera, (2560, 1080)), (1920, 1080, 1080));
-        assert_eq!(fit.sky_size(camera, (1080, 1920)), (1920, 1080, 1080));
+        let (w, h, ch) = fit.sky_size(camera, (1920, 1200), true);
+        assert!(w * h <= 1920 * 1080 + 1920 && ch < h);
+        assert!((w as f32 / ch as f32 - 16. / 9.).abs() < 0.002);
+        assert_eq!(
+            fit.sky_size(camera, (1920, 1200), false),
+            (1920, 1200, 1080)
+        );
+        assert_eq!(
+            fit.sky_size(camera, (1920, 1080), false),
+            (1920, 1080, 1080)
+        );
+        assert_eq!(
+            fit.sky_size(camera, (2560, 1080), false),
+            (1920, 1080, 1080)
+        );
+        assert_eq!(
+            fit.sky_size(camera, (1080, 1920), false),
+            (1920, 1080, 1080)
+        );
         assert_eq!(
             Framing {
                 fill: true,
                 zoom: 100
             }
-            .sky_size(camera, (1920, 1200)),
+            .sky_size(camera, (1920, 1200), false),
             (1920, 1080, 1080)
         );
-        let (w, h, ch) = fit.sky_size((2560, 1440), (2560, 1600));
+        let (w, h, ch) = fit.sky_size((2560, 1440), (2560, 1600), false);
         assert!(w * h <= 3686400 + 2560 && ch < h);
         assert!((w as f32 / ch as f32 - 16. / 9.).abs() < 0.002);
     }

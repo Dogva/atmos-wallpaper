@@ -9,9 +9,15 @@ A live wallpaper editor and player for Windows and Linux. Animate photos and 3D 
 Open the [latest release](https://github.com/Dogva/atmos-wallpaper/releases/latest) and choose a download under **Assets**.
 
 - **Windows 10 or 11 x64** — Run the MSI and open **Atmos** from the Start menu. For a portable copy, extract the entire Windows ZIP and run `Atmos.exe`. The native Windows preview is unsigned.
-- **Ubuntu 24.04 amd64** — Download the classic edition’s `.deb` and run `sudo apt install ./atmos-wallpaper_0.4.8-1_amd64.deb` from the download folder. Open **Atmos** from Applications. For live wallpaper playback, sign in to **Ubuntu on Xorg**.
+- **Ubuntu 24.04 amd64** — Download the classic edition’s `.deb` and run `sudo apt install ./atmos-wallpaper_0.4.9-1_amd64.deb` from the download folder. Open **Atmos** from Applications. For live wallpaper playback, sign in to **Ubuntu on Xorg**.
 
 Quit any previous player before switching versions. Both editions require OpenGL 3.3 for the included landscapes. Select a wallpaper and click **Apply wallpaper**.
+
+### Low impact playback
+
+**Settings → Playback → Low impact** is on by default, including after an upgrade. It limits animated wallpapers to 15 FPS on external power and 10 FPS on battery. Atmos renders about two million pixels per animated scene at most and scales the result to your screen. Still wallpapers and PNG exports keep their usual resolution. Turn Low impact off to restore your previous frame limit and rendering resolution.
+
+The desktop player runs at a lower CPU priority. With automatic pausing enabled, a maximized or fullscreen app pauses the animation on the display it covers, even when you work on a different monitor. Windows also suspends playback when the session locks or the display turns off. A manual pause stays in place until you choose Resume.
 
 ### Updates
 
@@ -39,9 +45,9 @@ For your own artwork, Studio also offers independent layers such as **Ripples**,
 
 Atmos keeps the original Drift library paths for compatibility.
 
-The [native Windows 0.4.8 preview](native/README.md) includes the Rust player, Studio, CLI and MCP server. See [the quick start](native/START%20HERE.txt) for import, playback and editing. It shares the classic edition’s library and does not execute custom Python layers.
+The [native Windows 0.4.9 preview](native/README.md) includes the Rust player, Studio, CLI and MCP server. See [the quick start](native/START%20HERE.txt) for import, playback and editing. It shares the classic edition’s library and does not execute custom Python layers.
 
-## Classic edition (0.4.8)
+## Classic edition (0.4.9)
 
 Atmos is a local wallpaper editor and player for Windows and Linux. Scenes can contain a live 3D environment, photo, gradient and ordered overlays. One wind field drives procedural clouds, tree movement, particles and flight. A Python layer can run a custom simulation with persistent state.
 
@@ -51,7 +57,7 @@ Extract the whole ZIP into a folder and launch **Atmos.exe**. The runtime is inc
 
 ### Import a prepared wallpaper
 
-Quit the previous version from the tray before upgrading. Check for **Atmos 0.4.8** in Settings. Drop the original GLB file onto **Atmos.exe** or into **Library**, or choose **Import**. Atmos recognizes prepared camera projections and saves them to **My scenes** with their lighting and weather. The preview shows the full composition. Choose **Apply wallpaper** to start playback or **3D effects** to adjust the simulation.
+Quit the previous version from the tray before upgrading. Check for **Atmos 0.4.9** in Settings. Drop the original GLB file onto **Atmos.exe** or into **Library**, or choose **Import**. Atmos recognizes prepared camera projections and saves them to **My scenes** with their lighting and weather. The preview shows the full composition. Choose **Apply wallpaper** to start playback or **3D effects** to adjust the simulation.
 
 Opening the same unchanged file again selects the existing copy. If you edited it, importing the original creates a separate copy. Untouched projections saved by 0.2.0 with generic sky settings recover their original defaults when opened. Files remain local in `%LOCALAPPDATA%\drift`. Ordinary Blender models still open in Studio.
 
@@ -112,7 +118,7 @@ sudo apt install python3-gi python3-gi-cairo python3-cairo python3-pil python3-n
 - **Import** accepts a Blender GLB, JPEG, PNG, WebP, scene JSON or Python scene. **New scene** starts with a gradient.
 - **Studio** lets you order layers, set visibility, position effects by clicking the preview, adjust colors, edit Python, and change wind, gusts and seed. The top layer in the list draws last. To mask a foreground object, add a Cutout above the effects to hide, trace the outline and click Finish outline.
 - **Save** keeps an editable scene. Editing a starter saves a new copy. **Save & apply** runs it on the desktop. Eye switches on an applied custom scene save visibility immediately. Other edits take effect on the desktop when saved.
-- The monitor icon during playback or the settings gear lets you pause, stop, set a frame cap, and automatically pause when the active window is maximized or fullscreen. Close the editor to release its resources. The player runs separately until stopped or logged out. Stopping reveals the original wallpaper.
+- The monitor icon during playback or the settings gear lets you pause, stop, set a frame cap, and automatically pause each screen covered by a maximized or fullscreen window. Close the editor to release its resources. The player runs separately until stopped or logged out. Stopping reveals the original wallpaper.
 - **Agent tools** shows editable scene JSON, a copyable prompt and a local MCP configuration. See [the agent guide](AGENTS.md) for commands and recipes.
 
 The wind graph shows 24 seconds of the scene’s wind, including gusts. The apricot marker follows the preview clock. Change Wind, Gusts or Seed in Studio to see how the pattern changes.

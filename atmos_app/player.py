@@ -81,7 +81,37 @@ def serve():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
+        try:
+            os.nice(5)
+        except OSError:
+            pass
         run_desktop(path)
+
+
+def on_battery(supplies=Path("/sys/class/power_supply")):
+    for supply in supplies.glob("*"):
+        try:
+            if (supply / "type").read_text().strip() != "Battery":
+                continue
+            scope = supply / "scope"
+            if scope.is_file() and scope.read_text().strip() == "Device":
+                continue
+            if (supply / "status").read_text().strip() == "Discharging":
+                return True
+        except OSError:
+            continue  # Power supplies can disappear during a dock change.
+    return False
+
+
+def render_size(width, height, low_impact, aspect=None):
+    # Renderer fills the screen before cropping. Count the offscreen margins
+    # too, particularly for landscape wallpapers on portrait displays.
+    aspect = aspect or width / height
+    pixels = max(width, height * aspect) * max(height, width / aspect)
+    if not low_impact or pixels <= 1920 * 1080:
+        return width, height
+    scale = (1920 * 1080 / pixels) ** 0.5
+    return max(2, round(width * scale)), max(2, round(height * scale))
 
 
 def run_desktop(path):
@@ -106,9 +136,12 @@ def run_desktop(path):
     screen.force_update()
 
     class Desktop:
-        def __init__(self, monitor, scene):
-            geometry = monitor.get_geometry()
-            self.renderer = Renderer(scene, geometry.width, geometry.height)
+        def __init__(self, monitor, scene, limit):
+            geometry = self.geometry = monitor.get_geometry()
+            self.covered = False
+            w, h = render_size(geometry.width, geometry.height, limit, scene.get("aspect"))
+            self.scale = geometry.width / w, geometry.height / h
+            self.renderer = Renderer(scene, w, h)
             window = self.window = Gtk.Window()
             window.set_title("Atmos wallpaper")
             # Mutter stacks BELOW windows above desktop icons. Use the desktop
@@ -132,6 +165,7 @@ def run_desktop(path):
 
         def draw(self, _, ctx):
             try:
+                ctx.scale(*self.scale)
                 self.renderer.draw(ctx, elapsed())
             except (ValueError, OSError, cairo.Error) as exc:
                 print(f"Scene stopped: {exc}", flush=True)
@@ -141,6 +175,7 @@ def run_desktop(path):
     desktops = []
     current = None
     prefs = scenes.settings()
+    battery = on_battery()
     timer = None
     rate = "still"
     paused = covered = False
@@ -152,8 +187,15 @@ def run_desktop(path):
 
     def redraw():
         for desktop in desktops:
-            desktop.window.queue_draw()
+            if not desktop.covered:
+                desktop.window.queue_draw()
         return True
+
+    def clock_tick():
+        nonlocal timer
+        redraw()
+        timer = GLib.timeout_add(int(1000 * (60 - time.time() % 60)) + 1, clock_tick)
+        return False
 
     def schedule():
         nonlocal timer, frozen, started
@@ -167,16 +209,42 @@ def run_desktop(path):
         if frozen is not None:
             started += time.monotonic() - frozen
             frozen = None
-        redraw()
-        if rate == "animated":
-            timer = GLib.timeout_add(round(1000 / prefs["fps"]), redraw)
-        elif rate == "clock":
-            timer = GLib.timeout_add_seconds(1, redraw)
+        if rate == "clock":
+            clock_tick()
+        else:
+            redraw()
+            if rate == "animated":
+                timer = GLib.timeout_add(round(1000 / scenes.frame_limit(prefs, battery)), redraw)
+
+    def check_power():
+        nonlocal battery
+        now = on_battery()
+        if now != battery:
+            battery = now
+            if prefs["low_impact"] and rate == "animated":
+                schedule()
+        return True
 
     def visibility(*_):
         nonlocal covered
-        active = screen.get_active_window()
-        hidden = bool(prefs["auto_pause"] and active and (active.is_fullscreen() or active.is_maximized()))
+        workspace = screen.get_active_workspace()
+        covers = []
+        if prefs["auto_pause"] and workspace:
+            covers = [
+                win.get_geometry()
+                for win in screen.get_windows()
+                if (win.is_fullscreen() or win.is_maximized())
+                and not win.is_minimized()
+                and win.is_visible_on_workspace(workspace)
+            ]
+        for desktop in desktops:
+            g = desktop.geometry
+            cx, cy = g.x + g.width // 2, g.y + g.height // 2
+            was_covered = desktop.covered
+            desktop.covered = any(x <= cx < x + w and y <= cy < y + h for x, y, w, h in covers)
+            if was_covered and not desktop.covered:
+                desktop.window.queue_draw()
+        hidden = bool(desktops) and all(d.covered for d in desktops)
         if hidden != covered:
             covered = hidden
             schedule()
@@ -185,7 +253,9 @@ def run_desktop(path):
     def apply(key):
         nonlocal current, desktops, started, paused, frozen, rate, prefs
         scene = scenes.read(key)
-        new = [Desktop(display.get_monitor(i), scene) for i in range(display.get_n_monitors())]
+        settings = scenes.settings()
+        limit = settings["low_impact"] and scenes.motion(scene) == "animated"
+        new = [Desktop(display.get_monitor(i), scene, limit) for i in range(display.get_n_monitors())]
         for old in desktops:
             old.window.destroy()
         desktops = new
@@ -193,7 +263,7 @@ def run_desktop(path):
             started, paused, frozen = time.monotonic(), False, None
         current = key
         rate = scenes.motion(scene)
-        prefs = scenes.settings()
+        prefs = settings
         visibility()
         schedule()
 
@@ -208,16 +278,27 @@ def run_desktop(path):
                 paused = command == "pause"
                 schedule()
             elif command == "configure":
-                prefs = scenes.settings()
-                visibility()
-                schedule()
+                settings = scenes.settings()
+                if current and rate == "animated" and settings["low_impact"] != prefs["low_impact"]:
+                    apply(current)
+                else:
+                    prefs = settings
+                    visibility()
+                    schedule()
             elif command == "stop":
                 Gtk.main_quit()
             state = "paused" if paused else "hidden" if covered else "playing"
             result = (
                 {"state": "stopped", "id": None}
                 if command == "stop"
-                else {"state": state, "id": current, "fps": prefs["fps"], "motion": rate}
+                else {
+                    "state": state,
+                    "id": current,
+                    "fps": scenes.frame_limit(prefs, battery),
+                    "low_impact": prefs["low_impact"],
+                    "on_battery": battery,
+                    "motion": rate,
+                }
             )
         except (OSError, ValueError, cairo.Error, GLib.Error, TypeError) as exc:
             result = {"error": str(exc)[:850]}
@@ -236,6 +317,7 @@ def run_desktop(path):
     Gdk.Screen.get_default().connect("monitors-changed", monitors_changed)
     GLib.io_add_watch(server, GLib.PRIORITY_DEFAULT, GLib.IO_IN, message)
     GLib.timeout_add_seconds(1, visibility)
+    GLib.timeout_add_seconds(5, check_power)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
     try:
         Gtk.main()

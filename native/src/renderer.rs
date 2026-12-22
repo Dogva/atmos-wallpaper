@@ -18,15 +18,20 @@ impl Renderer {
     pub fn new(s: &V, w: i32, h: i32) -> Result<Self> {
         Self::build(s, w, h, None)
     }
-    pub fn for_display(s: &V, framing: Framing, screen: (i32, i32)) -> Result<Self> {
-        let (w, h) = framing.dimensions(s, screen);
-        Self::build(s, w, h, Some((framing, screen)))
+    pub fn for_display(
+        s: &V,
+        framing: Framing,
+        screen: (i32, i32),
+        low_impact: bool,
+    ) -> Result<Self> {
+        let (w, h) = framing.render_size(s, screen, low_impact);
+        Self::build(s, w, h, Some((framing, screen, low_impact && moving(s))))
     }
     fn build(
         s: &V,
         mut w: i32,
         mut h: i32,
-        display: Option<(Framing, (i32, i32))>,
+        display: Option<(Framing, (i32, i32), bool)>,
     ) -> Result<Self> {
         validate(s)?;
         ensure!(
@@ -41,11 +46,11 @@ impl Renderer {
             let m = Model::load(&data, Some(&mut g))?;
             if m.rig.is_some() {
                 let mut camera_h = h;
-                if let Some((framing, screen)) = display {
+                if let Some((framing, screen, limited)) = display {
                     if m.rig.as_ref().is_some_and(|p| p.version >= 3)
                         && (n(s, "aspect", 0.) - m.aspect).abs() < 0.001
                     {
-                        (w, h, camera_h) = framing.sky_size((w, h), screen);
+                        (w, h, camera_h) = framing.sky_size((w, h), screen, limited);
                     }
                 }
                 sim = Some(Simulation::new(&mut g, &m, w, h, camera_h)?)

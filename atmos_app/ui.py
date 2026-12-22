@@ -313,7 +313,7 @@ class App(Gtk.Window):
         clear(self.hero)
         scene = self.items[self.selected]
         rate = scenes.motion(scene)
-        self.preview = Preview(scene, fps=self.prefs["fps"])
+        self.preview = Preview(scene, fps=scenes.frame_limit(self.prefs))
         if keep_time:
             self.preview.renderer = renderer
             self.preview.started, self.preview.frozen = prior.started, prior.frozen
@@ -493,7 +493,7 @@ class App(Gtk.Window):
         win.fullscreen()
         stage = Gtk.Overlay()
         win.add(stage)
-        preview = Preview(scene, "fullscreen", self.prefs["fps"])
+        preview = Preview(scene, "fullscreen", scenes.frame_limit(self.prefs))
         preview.started = previous.started
         preview.frozen = previous.frozen
         preview.paused = previous.paused
@@ -962,19 +962,34 @@ class App(Gtk.Window):
                 self.studio.preview if self.studio else self.preview if self.page == "Library" else None
             )
             if preview:
-                preview.fps = self.prefs["fps"]
+                preview.fps = scenes.frame_limit(self.prefs)
                 preview.schedule()
 
         rates = Gtk.ComboBoxText()
-        for n in (10, 15, 20, 24, 30, 45, 60):
-            rates.append(str(n), f"{n} FPS")
-        rates.set_active_id(str(self.prefs["fps"]))
-        rates.connect("changed", lambda field: configure("fps", int(field.get_active_id())))
+        rate_handler = rates.connect("changed", lambda field: configure("fps", int(field.get_active_id())))
+
+        def show_rates():
+            with rates.handler_block(rate_handler):
+                rates.remove_all()
+                for n in (10, 15, 20, 24, 30, 45, 60):
+                    if n <= 15 or not self.prefs["low_impact"]:
+                        rates.append(str(n), f"{n} FPS")
+                rates.set_active_id(str(scenes.frame_limit(self.prefs)))
+
+        def change_limit(widget, _):
+            configure("low_impact", widget.get_active())
+            show_rates()
+
+        show_rates()
+        low = Gtk.Switch(active=self.prefs["low_impact"], valign=CENTER)
+        low.connect("notify::active", change_limit)
         switch = Gtk.Switch(active=self.prefs["auto_pause"], valign=CENTER)
         switch.connect("notify::active", lambda w, _: configure("auto_pause", w.get_active()))
         add(
             content,
             label("Playback", "h2"),
+            add(box(12), (label("Low impact"),), low),
+            label("Limits motion to 1080p and 15 FPS, or 10 FPS on battery.", "small muted", wrap=True),
             add(box(12), (label("Frame limit"),), rates),
             add(box(12), (label("Pause for maximized or fullscreen apps", "small", wrap=True),), switch),
         )

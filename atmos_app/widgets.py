@@ -252,13 +252,27 @@ class Preview(Gtk.DrawingArea):
         self.frozen = 0
         self.scene = scene
         self.points = None
-        self.connect("map", lambda *_: self.schedule())
-        self.connect("unmap", lambda *_: self.cancel())
+        self.focus_handler = None
+        self.connect("map", self.mapped)
+        self.connect("unmap", self.unmapped)
         self.connect("destroy", self.cleanup)
         self.connect("draw", self.draw_scene)
 
-    def cleanup(self, *_):
+    def mapped(self, *_):
+        if self.mode != "tile":
+            window = self.get_toplevel()
+            self.focus_handler = window, window.connect("notify::is-active", self.schedule)
+        self.schedule()
+
+    def unmapped(self, *_):
+        if self.focus_handler:
+            window, handler = self.focus_handler
+            window.disconnect(handler)
+            self.focus_handler = None
         self.cancel()
+
+    def cleanup(self, *_):
+        self.unmapped()
         self.renderer = None
 
     def cancel(self):
@@ -266,13 +280,22 @@ class Preview(Gtk.DrawingArea):
             GLib.source_remove(self.timer)
             self.timer = None
 
-    def schedule(self):
+    def schedule(self, *_):
         self.cancel()
         rate = scenes.motion(self.scene)
         if self.paused or self.mode == "tile" or rate == "still" or not self.get_mapped():
             return
-        delay = 1000 if rate == "clock" else round(1000 / self.fps)
-        self.timer = GLib.timeout_add(delay, self.tick)
+        if not self.get_toplevel().is_active():
+            return
+        if rate == "clock":
+            self.clock_tick()
+        else:
+            self.timer = GLib.timeout_add(round(1000 / self.fps), self.tick)
+
+    def clock_tick(self):
+        self.queue_draw()
+        self.timer = GLib.timeout_add(int(1000 * (60 - time.time() % 60)) + 1, self.clock_tick)
+        return False
 
     def tick(self):
         self.queue_draw()

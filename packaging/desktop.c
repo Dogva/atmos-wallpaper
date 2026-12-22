@@ -4,6 +4,7 @@
 #define UNICODE
 #define COBJMACROS
 #include <windows.h>
+#include <dwmapi.h>
 #include <shlobj.h>
 #include <stdint.h>
 #include <wchar.h>
@@ -168,21 +169,44 @@ API int alive(HWND surface) {
     return pid == GetCurrentProcessId();
 }
 
-API int covered(HWND surface, const RECT *m) {
-    HWND current = GetForegroundWindow();
-    if (!current || current == GetShellWindow() || current == GetParent(surface) || IsIconic(current))
-        return 0;
+typedef struct Coverage {
+    const RECT *rect;
+    HWND shell, parent;
+    HMONITOR monitor;
+    int hidden;
+} Coverage;
+
+/* A maximized window can still cover a secondary screen after losing focus.
+   Ignore shell windows, transparent overlays and windows on other desktops. */
+static BOOL CALLBACK covers_display(HWND current, LPARAM data) {
+    Coverage *check = (Coverage *)data;
+    if (current == check->shell || current == check->parent ||
+        !IsWindowVisible(current) || IsIconic(current)) return TRUE;
+    const RECT *m = check->rect;
+    RECT r;
+    if (!GetWindowRect(current, &r)) return TRUE;
+    if (!(r.left<=m->left && r.top<=m->top && r.right>=m->right && r.bottom>=m->bottom)
+        && !(check->monitor && IsZoomed(current) &&
+             MonitorFromWindow(current, MONITOR_DEFAULTTONULL) == check->monitor)) return TRUE;
+    if (GetWindowLongPtrW(current, GWL_EXSTYLE) & WS_EX_TRANSPARENT) return TRUE;
     WCHAR name[128] = {0};
     GetClassNameW(current, name, 128);
-    if (!lstrcmpW(name,L"WorkerW") || !lstrcmpW(name,L"Progman")) return 0;
-    RECT r;
-    if (!GetWindowRect(current, &r)) return 0;
-    if (r.left<=m->left && r.top<=m->top && r.right>=m->right && r.bottom>=m->bottom) return 1;
-    return IsZoomed(current) && MonitorFromWindow(current, MONITOR_DEFAULTTONULL) ==
-                                MonitorFromRect(m, MONITOR_DEFAULTTONULL);
+    if (!lstrcmpW(name,L"WorkerW") || !lstrcmpW(name,L"Progman")) return TRUE;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(current, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)))
+        && cloaked) return TRUE;
+    check->hidden = 1;
+    return FALSE;
 }
 
-API int present(HWND surface, int width, int height, const void *bgrx) {
+API int covered(HWND surface, const RECT *m) {
+    Coverage check = {m, GetShellWindow(), GetParent(surface),
+                      MonitorFromRect(m, MONITOR_DEFAULTTONULL), 0};
+    EnumWindows(covers_display, (LPARAM)&check);
+    return check.hidden;
+}
+
+API int present_scaled(HWND surface, int width, int height, const void *bgrx, const int *dest) {
     if (!alive(surface)) return 0;
     BITMAPINFO info = {0};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -193,9 +217,24 @@ API int present(HWND surface, int width, int height, const void *bgrx) {
     info.bmiHeader.biCompression = BI_RGB;
     HDC screen = GetDC(surface);
     if (!screen) return 0;
-    int lines = SetDIBitsToDevice(screen, 0, 0, width, height, 0,0,0,height,bgrx,&info,DIB_RGB_COLORS);
+    int x = dest[0], y = dest[1], w = dest[2], h = dest[3];
+    RECT client;
+    if (GetClientRect(surface, &client)) {
+        if (x) PatBlt(screen, 0, 0, x, client.bottom, BLACKNESS);
+        if (y) PatBlt(screen, x, 0, w, y, BLACKNESS);
+        if (x+w < client.right) PatBlt(screen, x+w, 0, client.right-x-w, client.bottom, BLACKNESS);
+        if (y+h < client.bottom) PatBlt(screen, x, y+h, w, client.bottom-y-h, BLACKNESS);
+    }
+    int lines = (width == w && height == h)
+        ? SetDIBitsToDevice(screen, x,y,w,h, 0,0,0,height,bgrx,&info,DIB_RGB_COLORS)
+        : StretchDIBits(screen, x,y,w,h, 0,0,width,height,bgrx,&info,DIB_RGB_COLORS,SRCCOPY);
     ReleaseDC(surface,screen);
-    return lines != 0;
+    return lines > 0;
+}
+
+API int present(HWND surface, int width, int height, const void *bgrx) {
+    const int dest[] = {0, 0, width, height};
+    return present_scaled(surface, width, height, bgrx, dest);
 }
 
 /* Use the shell folders, including when Desktop is redirected. The startup

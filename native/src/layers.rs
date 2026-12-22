@@ -141,6 +141,11 @@ impl Layers {
         dst.begin(g.empty);
 
         let bg = &scene["background"];
+        // A fully opaque landscape writes every pixel, including the plate.
+        let opaque_landscape = world.is_none()
+            && layers(scene).first().is_some_and(|l| {
+                l["type"] == "landscape" && on(l, "visible") && n(l, "opacity", 1.) == 1.
+            });
         let photo = if let Some(key) = bg["image"].as_str() {
             Some(self.picture(g, key)?)
         } else {
@@ -162,7 +167,7 @@ impl Layers {
         let vel = wind.velocity(t);
         let travel = t as f32 * n(&scene["weather"], "wind", 0.15) + vel * 0.08;
         for (i, l) in std::iter::once(bg).chain(layers(scene)).enumerate() {
-            if !on(l, "visible") {
+            if (i == 0 && opaque_landscape) || !on(l, "visible") {
                 continue;
             }
             let k = l["type"].as_str().unwrap_or("");
@@ -260,7 +265,7 @@ impl Layers {
                 "meteors" => 11,
                 _ => particle.unwrap_or(0) as i32,
             };
-            if i > 0 {
+            if i > 0 && !(i == 1 && opaque_landscape) {
                 unsafe {
                     gl::Enable(gl::BLEND);
                     gl::BlendFuncSeparate(

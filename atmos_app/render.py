@@ -416,16 +416,25 @@ class Renderer:
         self.output_size = (width, height)
         if self.width * self.height > 36_000_000:
             raise ValueError("Choose a smaller output or an aspect closer to the screen.")
-        self.base = cairo.ImageSurface(cairo.FORMAT_RGB24, self.width, self.height)
-        ctx = cairo.Context(self.base)
-        backdrop(ctx, scene["background"], self.width, self.height)
+        # The landscape shader already includes the photo. Avoid allocating and
+        # copying a second full-size surface underneath an opaque moving layer.
+        needs_photo = any(l["type"] in ("cutout", "program") for l in scene["layers"])
+        first = scene["layers"][:1]
+        opaque_landscape = (
+            first
+            and first[0]["type"] == "landscape"
+            and first[0].get("opacity", 1) == 1
+            and motion({"layers": first}) == "animated"
+        )
+        self.base = None
+        if needs_photo or not opaque_landscape:
+            self.base = cairo.ImageSurface(cairo.FORMAT_RGB24, self.width, self.height)
+            ctx = cairo.Context(self.base)
+            backdrop(ctx, scene["background"], self.width, self.height)
         photo = self.base
         # All compositing after the first moving layer happens on the target.
         # Retain a separate clean plate only if static layers modify the cache.
-        if (
-            any(l["type"] in ("cutout", "program") for l in scene["layers"])
-            and motion({"layers": scene["layers"][:1]}) == "still"
-        ):
+        if needs_photo and motion({"layers": first}) == "still":
             photo = cairo.ImageSurface(cairo.FORMAT_RGB24, self.width, self.height)
             copy = cairo.Context(photo)
             copy.set_source_surface(self.base)
@@ -481,8 +490,9 @@ class Renderer:
     def draw(self, ctx, seconds):
         ctx.save()
         ctx.translate(*self.offset)
-        ctx.set_source_surface(self.base)
-        ctx.paint()
+        if self.base is not None:
+            ctx.set_source_surface(self.base)
+            ctx.paint()
         for layer, data in self.dynamic:
             paint(ctx, layer, seconds, self.width, self.height, data, self.wind)
         ctx.restore()

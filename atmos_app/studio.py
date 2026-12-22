@@ -144,7 +144,7 @@ class Studio:
             button("Save & apply", "monitor", lambda: self.save(True), "primary"),
         )
 
-        self.preview = Preview(self.scene, fps=app.prefs["fps"])
+        self.preview = Preview(self.scene, fps=scenes.frame_limit(app.prefs))
         self.preview.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.preview.connect("button-press-event", self.place)
         self.frame = Gtk.AspectFrame(

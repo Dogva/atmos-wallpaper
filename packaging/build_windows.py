@@ -81,6 +81,8 @@ def launchers(work):
         "-lshell32",
         "-lole32",
         "-luuid",
+        "-ldwmapi",
+        "-lwtsapi32",
         "-o",
         "atmos-desktop.dll",
     )
@@ -183,7 +185,7 @@ def stage(work, target):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/drift/windows")
-    parser.add_argument("--version", default="0.4.8")
+    parser.add_argument("--version", default="0.4.9")
     args = parser.parse_args()
     dest = ROOT / "dist"
     dest.mkdir(exist_ok=True)

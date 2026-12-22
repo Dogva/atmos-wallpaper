@@ -48,6 +48,15 @@ pub fn on(l: &V, k: &str) -> bool {
     l[k].as_bool()
         .unwrap_or_else(|| l["type"] == "landscape" || !matches!(k, "rain" | "fireflies" | "drift"))
 }
+#[cfg(any(windows, test))]
+pub fn frame_limit(prefs: &V, battery: bool) -> u64 {
+    let requested = prefs["fps"].as_u64().unwrap_or(24).clamp(1, 60);
+    if on(prefs, "low_impact") {
+        requested.min(if battery { 10 } else { 15 })
+    } else {
+        requested
+    }
+}
 pub fn n(v: &V, k: &str, d: f32) -> f32 {
     v[k].as_f64().map_or(d, |x| x as f32)
 }

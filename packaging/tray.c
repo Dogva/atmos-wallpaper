@@ -4,12 +4,16 @@
 #define UNICODE
 #include <windows.h>
 #include <shellapi.h>
+#include <wtsapi32.h>
 
 #define API __declspec(dllexport)
 #define TRAY_EVENT (WM_APP + 10)
 enum { OPEN = 1, PAUSE_ALL, RESUME_ALL, QUIT };
 static const WCHAR editor_tag[] = L"Atmos.Editor.Window";
-static volatile LONG command, paused, quitting;
+static volatile LONG command, paused, suspended;
+static PVOID volatile tray_window;
+static HPOWERNOTIFY display_notification;
+enum { LOCKED = 1, SCREEN_OFF = 2 };
 static NOTIFYICONDATAW icon;
 static UINT taskbar_created;
 static const WCHAR *executable;
@@ -87,13 +91,30 @@ static LRESULT CALLBACK handle_tray(HWND window, UINT msg, WPARAM wp, LPARAM lp)
             if (lp == WM_LBUTTONUP || lp == NIN_SELECT || lp == NIN_KEYSELECT) action(OPEN);
             if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU) menu(window);
             return 0;
-        case WM_TIMER:
-            if (quitting) {
-                EndMenu();
-                DestroyWindow(window);
+        case WM_WTSSESSION_CHANGE:
+            if (wp == WTS_SESSION_LOCK) InterlockedOr(&suspended, LOCKED);
+            if (wp == WTS_SESSION_UNLOCK) InterlockedAnd(&suspended, ~LOCKED);
+            return 0;
+        case WM_POWERBROADCAST:
+            if (wp == PBT_POWERSETTINGCHANGE && lp) {
+                POWERBROADCAST_SETTING *setting = (POWERBROADCAST_SETTING *)lp;
+                if (IsEqualGUID(&setting->PowerSetting, &GUID_SESSION_DISPLAY_STATUS)
+                        && setting->DataLength == sizeof(DWORD)) {
+                    DWORD state;
+                    memcpy(&state, setting->Data, sizeof(state));
+                    if (state == PowerMonitorOff) InterlockedOr(&suspended, SCREEN_OFF);
+                    else InterlockedAnd(&suspended, ~SCREEN_OFF);
+                }
             }
+            return TRUE;
+        case WM_CLOSE:
+            EndMenu();
+            DestroyWindow(window);
             return 0;
         case WM_DESTROY:
+            InterlockedExchangePointer(&tray_window, NULL);
+            if (display_notification) UnregisterPowerSettingNotification(display_notification);
+            WTSUnRegisterSessionNotification(window);
             Shell_NotifyIconW(NIM_DELETE, &icon);
             PostQuitMessage(0);
             return 0;
@@ -123,7 +144,10 @@ API int tray_main(const WCHAR *path) {
     icon.hIcon = small ? small : LoadIconW(NULL, IDI_APPLICATION);
     lstrcpyW(icon.szTip, L"Atmos - Live wallpapers");
     BOOL added = Shell_NotifyIconW(NIM_ADD, &icon);
-    SetTimer(owner, 1, 200, NULL);
+    WTSRegisterSessionNotification(owner, NOTIFY_FOR_THIS_SESSION);
+    display_notification = RegisterPowerSettingNotification(
+        owner, &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
+    InterlockedExchangePointer(&tray_window, owner);
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);
@@ -139,5 +163,15 @@ API int tray_command(int is_paused) {
 }
 
 API void tray_stop(void) {
-    InterlockedExchange(&quitting, 1);
+    HWND owner = InterlockedCompareExchangePointer(&tray_window, NULL, NULL);
+    if (owner) PostMessageW(owner, WM_CLOSE, 0, 0);
+}
+
+API int display_suspended(void) {
+    return InterlockedCompareExchange(&suspended, 0, 0) != 0;
+}
+
+API int on_battery(void) {
+    SYSTEM_POWER_STATUS power;
+    return GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
 }

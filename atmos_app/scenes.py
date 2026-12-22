@@ -413,9 +413,20 @@ def add_prepared(scene):
     return save(scene)
 
 
+def frame_limit(prefs, battery=False):
+    fps = max(1, min(60, int(prefs.get("fps", 24))))
+    return min(fps, 10 if battery else 15) if prefs.get("low_impact", True) else fps
+
+
 def settings():
     path = HOME / "settings.json"
-    defaults = {"fps": 24, "auto_pause": True, "favorites": [], "selected": next(iter(STARTERS))}
+    defaults = {
+        "fps": 24,
+        "auto_pause": True,
+        "low_impact": True,
+        "favorites": [],
+        "selected": next(iter(STARTERS)),
+    }
     if path.is_file():
         return {**defaults, **json.loads(path.read_text(encoding="utf-8"))}
     return defaults

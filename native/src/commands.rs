@@ -76,7 +76,7 @@ pub fn render(scene: &V, w: i32, h: i32, t: f64, grid: bool) -> Result<Vec<u8>> 
         "Choose a smaller render"
     );
     let framing = crate::framing::Framing::default();
-    let mut r = Renderer::for_display(scene, framing, (w, h))?;
+    let mut r = Renderer::for_display(scene, framing, (w, h), false)?;
     let target = r.frame(scene, t)?;
     let (rw, rh) = (target.w, target.h);
     let src = image::RgbaImage::from_raw(rw as _, rh as _, target.read()).unwrap();

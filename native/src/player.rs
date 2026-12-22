@@ -84,7 +84,9 @@ extern "C" {
     fn detach(win: HWND);
     fn alive(win: HWND) -> i32;
     fn pump() -> i32;
-    fn present(win: HWND, w: i32, h: i32, pixels: *const u8) -> i32;
+    fn present_scaled(win: HWND, w: i32, h: i32, pixels: *const u8, dest: *const i32) -> i32;
+    fn display_suspended() -> i32;
+    fn on_battery() -> i32;
     fn tray_main(path: *const u16) -> i32;
     fn tray_stop();
     fn tray_command(paused: i32) -> i32;
@@ -272,28 +274,27 @@ impl Surface {
             }
             // Driver fallback for Explorer surfaces that reject accelerated pixel formats.
             let [x, y, sw, sh] = layout.source;
-            if (sw, sh) == (w, h) && layout.destination == [0, 0, w, h] {
-                self.buf.resize((w * h * 4) as usize, 0);
-                gl::BindFramebuffer(gl::READ_FRAMEBUFFER, target.fbo);
-                gl::ReadPixels(
-                    x,
-                    y,
-                    w,
-                    h,
-                    gl::BGRA,
-                    gl::UNSIGNED_BYTE,
-                    self.buf.as_mut_ptr().cast(),
-                );
-            } else {
-                let image = image::RgbaImage::from_raw(target.w as _, target.h as _, target.read())
-                    .unwrap();
-                self.buf = layout.compose(image, (w, h)).into_raw();
-                for p in self.buf.as_chunks_mut::<4>().0 {
-                    p.swap(0, 2);
-                }
-            }
+            // Read only the visible pixels into one reusable buffer. GDI
+            // scales and letterboxes them, without allocating a 4K CPU image.
+            self.buf.resize((sw * sh * 4) as usize, 0);
+            gl::BindFramebuffer(gl::READ_FRAMEBUFFER, target.fbo);
+            gl::ReadPixels(
+                x,
+                y,
+                sw,
+                sh,
+                gl::BGRA,
+                gl::UNSIGNED_BYTE,
+                self.buf.as_mut_ptr().cast(),
+            );
             ensure!(
-                present(self.hwnd, w, h, self.buf.as_ptr()) != 0,
+                present_scaled(
+                    self.hwnd,
+                    sw,
+                    sh,
+                    self.buf.as_ptr(),
+                    layout.destination.as_ptr()
+                ) != 0,
                 "Explorer surface lost"
             );
             Ok(())
@@ -317,7 +318,8 @@ impl Output {
     fn new(d: Display, key: &str, prefs: &V) -> Result<Self> {
         let s = read(key)?;
         let framing = d.framing(prefs);
-        let mut renderer = Renderer::for_display(&s, framing, d.dimensions())?;
+        let mut renderer =
+            Renderer::for_display(&s, framing, d.dimensions(), on(prefs, "low_impact"))?;
         let frame = renderer.frame(&s, 0.)?;
         let mut surface = Surface::new(d, framing)?;
         surface.show(frame)?;
@@ -351,6 +353,7 @@ struct Player {
     session: Session,
     screens: Vec<Display>,
     prefs: V,
+    battery: bool,
 }
 impl Player {
     fn sync(&mut self) {
@@ -399,6 +402,8 @@ impl Player {
                 r["id"] = json!(o.key);
                 r["state"] = json!(o.state());
                 r["presentation"] = json!(if o.surface.direct { "gpu" } else { "gdi" });
+                r["render_width"] = json!(o.frame.w);
+                r["render_height"] = json!(o.frame.h);
                 ids.push(&o.key);
                 if state == "stopped" || o.state() == "playing" || (o.hidden && state == "paused") {
                     state = o.state()
@@ -411,11 +416,13 @@ impl Player {
             "id": if ids.iter().all(|v| *v == ids[0]) { ids.first() } else { None },
             "monitors": rows,
             "fps": self.fps(),
+            "low_impact": on(&self.prefs, "low_impact"),
+            "on_battery": self.battery,
             "all_monitors": self.session.default.is_some(),
         })
     }
     fn fps(&self) -> u64 {
-        self.prefs["fps"].as_u64().unwrap_or(24).clamp(1, 60)
+        frame_limit(&self.prefs, self.battery)
     }
     fn command(&mut self, cmd: &V) -> Result<V> {
         let action = cmd[0].as_str().context("Missing action")?;
@@ -473,11 +480,13 @@ impl Player {
                 for o in self.outputs.values_mut().filter(|o| o.key == key) {
                     if world(&s).map(|l| &l["model"]) != world(&o.s).map(|l| &l["model"])
                         || s["aspect"] != o.s["aspect"]
+                        || (on(&self.prefs, "low_impact") && moving(&s) != moving(&o.s))
                     {
                         o.renderer = Renderer::for_display(
                             &s,
                             o.surface.framing,
                             o.surface.screen.dimensions(),
+                            on(&self.prefs, "low_impact"),
                         )?;
                     }
                     o.frame = o.renderer.frame(&s, o.time)?;
@@ -512,14 +521,25 @@ impl Player {
                 }
             }
             "configure" => {
+                let old_impact = on(&self.prefs, "low_impact");
                 self.prefs = settings();
+                let low_impact = on(&self.prefs, "low_impact");
                 for o in self.outputs.values_mut() {
                     let screen = o.surface.screen;
                     let framing = screen.framing(&self.prefs);
-                    if framing != o.surface.framing {
-                        if framing.fill != o.surface.framing.fill {
-                            let mut renderer =
-                                Renderer::for_display(&o.s, framing, screen.dimensions())?;
+                    let rebuild = framing.fill != o.surface.framing.fill
+                        || (old_impact != low_impact
+                            && (world(&o.s).is_some()
+                                || framing.render_size(&o.s, screen.dimensions(), low_impact)
+                                    != framing.render_size(&o.s, screen.dimensions(), old_impact)));
+                    if rebuild || framing != o.surface.framing {
+                        if rebuild {
+                            let mut renderer = Renderer::for_display(
+                                &o.s,
+                                framing,
+                                screen.dimensions(),
+                                low_impact,
+                            )?;
                             o.frame = renderer.frame(&o.s, o.time)?;
                             o.renderer = renderer;
                         }
@@ -632,6 +652,7 @@ pub fn control_selected(action: &str, id: &str, selected: Option<&str>) -> Resul
                 if !matches!(action, "apply" | "restore") {
                     return Ok(Player {
                         screens: monitors(),
+                        battery: unsafe { on_battery() != 0 },
                         prefs: settings(),
                         ..Default::default()
                     }
@@ -645,7 +666,9 @@ pub fn control_selected(action: &str, id: &str, selected: Option<&str>) -> Resul
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
                         .stderr(log)
-                        .creation_flags(0x08000000)
+                        // Keep the editor and other applications ahead of the player.
+                        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW
+                            | windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS)
                         .spawn()?;
                     started = true
                 }
@@ -683,7 +706,9 @@ pub fn serve() -> Result<()> {
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f64().min(0.25);
         last = now;
-        if now >= check || event == 2 {
+        let suspended = unsafe { display_suspended() != 0 };
+        if !suspended && (now >= check || event == 2) {
+            player.battery = unsafe { on_battery() != 0 };
             player.sync();
             check = now + Duration::from_secs(2)
         }
@@ -699,13 +724,20 @@ pub fn serve() -> Result<()> {
             _ => {}
         }
         let fps = player.fps();
-        let mut wake = now + Duration::from_millis(150);
+        let render_start = Instant::now();
+        let mut wake = now + Duration::from_millis(500);
+        let mut rendered = false;
         for o in player.outputs.values_mut() {
-            if now >= cover {
-                o.hidden = on(&player.prefs, "auto_pause")
-                    && unsafe { covered(o.surface.hwnd, &o.surface.screen.rect) != 0 }
+            let was_hidden = o.hidden;
+            if suspended || now >= cover {
+                o.hidden = suspended
+                    || (on(&player.prefs, "auto_pause")
+                        && unsafe { covered(o.surface.hwnd, &o.surface.screen.rect) != 0 });
             }
-            let mut repaint = event != 0 || o.again.is_some_and(|t| t <= now);
+            if o.hidden {
+                continue;
+            }
+            let mut repaint = was_hidden || event != 0 || o.again.is_some_and(|t| t <= now);
             if o.again.is_some_and(|t| t <= now) {
                 o.again = if o.mounted {
                     None
@@ -714,10 +746,13 @@ pub fn serve() -> Result<()> {
                 };
                 o.mounted = true;
             }
-            if !o.paused && !o.hidden {
-                o.time += dt;
+            if !o.paused {
+                if !was_hidden {
+                    o.time += dt;
+                }
                 if now >= o.due {
                     o.frame = o.renderer.frame(&o.s, o.time)?;
+                    rendered = true;
                     repaint = true;
                     o.due = if moving(&o.s) {
                         now + Duration::from_secs_f64(1. / fps as f64)
@@ -737,7 +772,14 @@ pub fn serve() -> Result<()> {
             }
         }
         if now >= cover {
-            cover = now + Duration::from_millis(300)
+            cover = now + Duration::from_millis(500)
+        }
+        // Never run flat out trying to catch up on a slow GPU or driver.
+        // Budget across all outputs, keeping commands able to wake the player.
+        if rendered && on(&player.prefs, "low_impact") {
+            let finished = Instant::now();
+            let rest = (finished - render_start).min(Duration::from_millis(200));
+            wake = wake.max(finished + rest);
         }
         match rx.recv_timeout(wake.saturating_duration_since(Instant::now())) {
             Ok((q, reply)) => {

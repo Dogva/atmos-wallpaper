@@ -35,6 +35,32 @@ class SceneTests(unittest.TestCase):
         self.addCleanup(paths.stop)
         self.blank = {"name": "Test", "background": {"colors": ["#060e20", "#388561"]}, "layers": []}
 
+    def test_playback_limits_keep_user_preferences(self):
+        prefs = scenes.settings()
+        self.assertTrue(prefs["low_impact"])
+        self.assertEqual(scenes.frame_limit(prefs), 15)
+        self.assertEqual(scenes.frame_limit(prefs, battery=True), 10)
+        self.assertEqual(scenes.frame_limit({"fps": 8}, battery=True), 8)
+        prefs["low_impact"] = False
+        self.assertEqual(scenes.frame_limit(prefs, battery=True), 24)
+        self.assertEqual(player.render_size(3840, 2160, True), (1920, 1080))
+        self.assertEqual(player.render_size(1080, 1920, True), (1080, 1920))
+        self.assertEqual(player.render_size(1080, 1920, True, 16 / 9), (608, 1080))
+        self.assertEqual(player.render_size(3840, 2160, False), (3840, 2160))
+        self.assertEqual(player.render_size(1280, 720, True), (1280, 720))
+
+    def test_power_supply_detection_ignores_peripherals(self):
+        supply = self.home / "battery"
+        supply.mkdir()
+        (supply / "type").write_text("Battery\n")
+        (supply / "status").write_text("Discharging\n")
+        (supply / "scope").write_text("Device\n")
+        self.assertFalse(player.on_battery(self.home))
+        (supply / "scope").write_text("System\n")
+        self.assertTrue(player.on_battery(self.home))
+        (supply / "status").write_text("Charging\n")
+        self.assertFalse(player.on_battery(self.home))
+
     def test_starters_and_modes(self):
         self.assertEqual(set(scenes.library()), {"last-train", "ember-cape", "far-side"})
         self.assertEqual(scenes.settings()["selected"], "last-train")

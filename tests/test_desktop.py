@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 from atmos_app import scenes
 
@@ -43,6 +44,25 @@ class DesktopTests(unittest.TestCase):
     def cli(self, *args):
         result = subprocess.check_output([scenes.ROOT / "atmos", *args], env=self.env, timeout=10)
         return json.loads(result)
+
+    def test_low_impact_changes_while_paused(self):
+        try:
+            status = self.cli("apply", "last-train")
+            self.assertEqual(status["fps"], 10 if status["on_battery"] else 15)
+            self.cli("pause")
+            for enabled in (False, True):
+                (Path(self.env["ATMOS_HOME"]) / "settings.json").write_text(
+                    json.dumps({"fps": 45, "low_impact": enabled})
+                )
+                subprocess.run(
+                    [sys.executable, "-c", "from atmos_app import player; player.control('configure')"],
+                    cwd=scenes.ROOT, env=self.env, check=True, timeout=10,
+                )
+                result = self.cli("status")
+                self.assertEqual(result["state"], "paused")
+                self.assertEqual(result["fps"], status["fps"] if enabled else 45)
+        finally:
+            self.cli("stop")
 
     def test_playback(self):
         try:

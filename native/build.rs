@@ -41,7 +41,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
         for lib in [
             "user32", "gdi32", "shell32", "ole32", "uuid", "opengl32", "setupapi", "advapi32",
-            "oleaut32",
+            "oleaut32", "dwmapi", "wtsapi32",
         ] {
             println!("cargo:rustc-link-lib={lib}");
         }
