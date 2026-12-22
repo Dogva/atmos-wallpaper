@@ -1644,7 +1644,7 @@ impl Studio {
             );
             let clean = self.s == self.initial && self.code.is_none();
             ui.label(Text::new(if clean {
-                "Atmos will close and open Windows Installer. Reopen it from Start when finished."
+                "Atmos will close for installation and reopen automatically after a successful update."
             } else {
                 "Save your changes before updating."
             }).size(12.).color(MUTED));

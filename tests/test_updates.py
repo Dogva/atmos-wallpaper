@@ -1,14 +1,57 @@
 """Updater tests use synthetic release data and never invoke a real installer."""
 
+import csv
 import hashlib
 import json
+import shutil
+import subprocess
+import tempfile
 import tomllib
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from atmos_app import __version__, scenes, updates
+
+
+@unittest.skipUnless(shutil.which("wixl") and shutil.which("msiinfo"), "needs wixl and msitools")
+class WindowsInstallerTests(unittest.TestCase):
+    def test_reopen_only_after_interactive_install(self):
+        # Inspect the compiled MSI without installing anything. Placeholder files
+        # let this run without a Windows toolchain or a previously built release.
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        wix = folder / "installer.wxs"
+        shutil.copyfile(scenes.ROOT / "native" / wix.name, wix)
+        for node in ET.parse(wix).iter():
+            if "Source" in node.attrib:
+                path = folder / node.attrib["Source"]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+        subprocess.run(
+            ["wixl", "-a", "x64", "-D", f"Version={__version__}", "-o", "test.msi", wix.name],
+            cwd=folder,
+            check=True,
+        )
+
+        def table(name):
+            data = subprocess.check_output(
+                ["msiinfo", "export", "test.msi", name], cwd=folder, text=True
+            )
+            return {row[0]: row[1:] for row in list(csv.reader(data.splitlines(), delimiter="\t"))[3:]}
+
+        # Installed EXE (18), asynchronous (128), no wait for app exit (64).
+        action = table("CustomAction")["ReopenAtmos"]
+        self.assertEqual(action[:3], [str(18 | 128 | 64), "AtmosExe", "--after-update"])
+        self.assertNotIn("ReopenAtmos", table("InstallExecuteSequence"))
+        ui = table("InstallUISequence")
+        condition, position = ui["ReopenAtmos"]
+        self.assertGreater(int(position), int(ui["ExecuteAction"][1]))
+        self.assertIn("NOT Installed", condition)
+        self.assertIn("NOT REMOVE", condition)
+        self.assertIn('ATMOS_REOPEN = "1"', condition)
+        self.assertIn(rf"\drift\updates\Atmos-{__version__}-windows-x64.msi", condition)
 
 
 class UpdateTests(unittest.TestCase):

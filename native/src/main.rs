@@ -42,13 +42,17 @@ fn main() {
             return;
         }
         let startup = args.as_slice() == ["--startup"];
-        if (startup || args.is_empty()) && player::restore_saved(startup) {
+        let after_update = args.as_slice() == ["--after-update"];
+        if after_update && unsafe { player::focus_editor() != 0 } {
             return;
         }
-        if startup || args.is_empty() || args.len() == 1 && std::path::Path::new(&args[0]).is_file()
-        {
+        let launch = startup || after_update || args.is_empty();
+        if launch && player::restore_saved(startup) {
+            return;
+        }
+        if launch || args.len() == 1 && std::path::Path::new(&args[0]).is_file() {
             player::refresh_shortcuts();
-            let path = if startup {
+            let path = if launch {
                 None
             } else {
                 args.first().map(Into::into)

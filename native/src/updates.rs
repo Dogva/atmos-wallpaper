@@ -227,6 +227,7 @@ pub mod desktop {
         Command::new(installer)
             .arg("/i")
             .arg(path)
+            .arg("ATMOS_REOPEN=1")
             .spawn()
             .context("Could not open Windows Installer.")?;
         Ok(())

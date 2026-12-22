@@ -23,7 +23,9 @@ static BOOL CALLBACK find_editor(HWND window, LPARAM param) {
     GetWindowThreadProcessId(window, &pid);
     if (param == 0) {
         WCHAR title[32];
-        if (pid != GetCurrentProcessId() || !IsWindowVisible(window)) return TRUE;
+        /* Studio's first frame can run before Windows shows the window.
+           Mark it now so a concurrent update launch can find it immediately. */
+        if (pid != GetCurrentProcessId()) return TRUE;
         GetWindowTextW(window, title, ARRAYSIZE(title));
         if (lstrcmpW(title, L"Atmos")) return TRUE;
         SetPropW(window, editor_tag, (HANDLE)(ULONG_PTR)pid);
@@ -38,25 +40,34 @@ API void mark_editor(void) {
     EnumWindows(find_editor, 0);
 }
 
+static HWND current_editor(void) {
+    HWND editor = NULL;
+    EnumWindows(find_editor, (LPARAM)&editor);
+    return editor;
+}
+
+API int focus_editor(void) {
+    HWND editor = current_editor();
+    if (!editor) return 0;
+    if (IsIconic(editor)) ShowWindowAsync(editor, SW_RESTORE);
+    SetForegroundWindow(GetLastActivePopup(editor));
+    return 1;
+}
+
 static void action(int choice) {
     if (!choice) return;
-    if (choice == OPEN || choice == QUIT) {
-        HWND editor = NULL;
-        EnumWindows(find_editor, (LPARAM)&editor);
-        if (choice == OPEN) {
-            if (editor) {
-                if (IsIconic(editor)) ShowWindowAsync(editor, SW_RESTORE);
-                SetForegroundWindow(GetLastActivePopup(editor));
-            } else {
-                static ULONGLONG last_open;
-                ULONGLONG now = GetTickCount64();
-                if (!last_open || now - last_open > 2000) {
-                    last_open = now;
-                    ShellExecuteW(NULL, L"open", executable, NULL, NULL, SW_SHOWNORMAL);
-                }
-            }
-            return;
+    if (choice == OPEN) {
+        if (focus_editor()) return;
+        static ULONGLONG last_open;
+        ULONGLONG now = GetTickCount64();
+        if (!last_open || now - last_open > 2000) {
+            last_open = now;
+            ShellExecuteW(NULL, L"open", executable, NULL, NULL, SW_SHOWNORMAL);
         }
+        return;
+    }
+    if (choice == QUIT) {
+        HWND editor = current_editor();
         if (editor) PostMessageW(editor, WM_CLOSE, 0, 0);
     }
     InterlockedExchange(&command, choice);

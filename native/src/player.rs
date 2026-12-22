@@ -91,6 +91,7 @@ extern "C" {
     fn tray_stop();
     fn tray_command(paused: i32) -> i32;
     pub fn mark_editor();
+    pub fn focus_editor() -> i32;
     fn drift_link(path: *const u16, icon: *const u16, action: i32) -> i32;
     fn identify_display(r: &RECT, n: i32);
 }

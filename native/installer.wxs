@@ -41,6 +41,14 @@
         </Directory>
       </Directory>
     </Directory>
+    <!-- The interactive client launches the installed file only after a
+         successful install. Older updaters use the library's updates folder
+         and do not pass ATMOS_REOPEN. Repairs and silent installs stay quiet. -->
+    <CustomAction Id="ReopenAtmos" FileKey="AtmosExe" ExeCommand="--after-update"
+                  Execute="immediate" Return="asyncNoWait"/>
+    <InstallUISequence>
+      <Custom Action="ReopenAtmos" After="ExecuteAction">NOT Installed AND NOT REMOVE AND NOT ReplacedInUseFiles AND (ATMOS_REOPEN = "1" OR (NOT ATMOS_REOPEN AND OriginalDatabase ~>> "\drift\updates\Atmos-$(var.Version)-windows-x64.msi"))</Custom>
+    </InstallUISequence>
     <Feature Id="Atmos" Title="Atmos Wallpaper" Level="1">
       <ComponentRef Id="Application"/>
       <ComponentRef Id="AppIcon"/>

@@ -1,4 +1,4 @@
-# Atmos 0.4.10 · native Windows preview
+# Atmos 0.4.11 · native Windows preview
 
 See [START HERE](START%20HERE.txt) for setup and Studio controls and [AGENTS.md](AGENTS.md) for automation. Quit any previous player before starting this one. Use **Save as a new copy** to keep the original wallpaper intact. Both editions use the same library. Set `ATMOS_HOME` to a separate directory to isolate experiments.
 
@@ -39,6 +39,10 @@ The app remembers applied assignments and manual pauses in `playback.json` under
 
 The desktop shortcut uses the bundled multi-resolution `assets/atmos.ico` from the same artwork as the running window. Opening Studio updates existing Atmos desktop links targeting this installation. Settings can also create the shortcut.
 
+## In-app updates
+
+Save your edits and choose **Settings → Check for updates → Download and install**. Atmos closes Studio and the tray player. Once Windows Installer finishes the update, the installed copy opens Studio and restores saved monitor assignments and manual pauses. This also works when starting the update from a portable copy. The **Start in the system tray** preference applies only at sign-in.
+
 ## Build and verify
 
 Build from this directory in a checkout containing the parent assets, examples, shaders and packaging sources. On Linux the Windows release script requires Rust with the Windows GNU target, MinGW-w64 (including windres), Python 3.11 or newer for build checks, ImageMagick, zip and unzip.
@@ -48,7 +52,7 @@ rustup target add x86_64-pc-windows-gnu
 ./release.sh
 ```
 
-The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.10-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
+The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.11-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
 
 The Linux build of this Rust project supports CLI rendering and tests. Desktop playback and the native editor require Windows. The [GTK edition](../README.md#install-atmos) supports desktop playback on Linux with X11.
 

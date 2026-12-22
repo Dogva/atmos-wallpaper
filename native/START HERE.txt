@@ -1,4 +1,4 @@
-Atmos • Rust preview 0.4.10 • Windows x64
+Atmos • Rust preview 0.4.11 • Windows x64
 
 Quit the old Atmos from its tray icon first. If you installed the MSI, open
 Atmos from the Start menu. For the portable ZIP, extract the entire archive
@@ -27,8 +27,9 @@ Updates
 Settings checks GitHub daily while the editor is open. Turn off Check GitHub
 daily to check manually. Save your edits before choosing Download and install.
 Atmos verifies the download, closes the editor and player, and starts Windows
-Installer. Reopen Atmos from Start after the installation finishes. If you
-used a portable ZIP, the installer leaves that folder in place.
+Installer. After a successful update, Atmos reopens and restores your saved
+wallpapers and manual pauses. If you used a portable ZIP, the installed copy
+opens and the portable folder stays in place.
 
 Switching docks
 The editor opens on Primary monitor. Apply targets the Windows primary display
