@@ -1,4 +1,4 @@
-# Atmos 0.4.11 · native Windows preview
+# Atmos 0.4.12 · native Windows preview
 
 See [START HERE](START%20HERE.txt) for setup and Studio controls and [AGENTS.md](AGENTS.md) for automation. Quit any previous player before starting this one. Use **Save as a new copy** to keep the original wallpaper intact. Both editions use the same library. Set `ATMOS_HOME` to a separate directory to isolate experiments.
 
@@ -13,6 +13,12 @@ The camera projection path retains the existing simulation kernels in C and GLSL
 The player runs below normal CPU priority. **Pause when a display is covered** checks each monitor for maximized and fullscreen apps. It ignores transparent overlays and utility windows. Showing the desktop resumes animation on uncovered screens. Windows lock and display-off notifications suspend all outputs independently of auto-pause. Studio pauses its own preview while unfocused in Low impact mode.
 
 Run `atmos-cli.exe status` to check each monitor. The state `hidden` means the player is waiting for the display to become visible. The state `paused` means you need to choose **Resume**. You can switch off automatic pausing in **Settings → Playback** while keeping **Low impact** on.
+
+## Desktop window placement
+
+Atmos creates a disabled, click-through child of Explorer's desktop and keeps it hidden during setup. It verifies the shell process, icon view, screen bounds and window order before showing the child. Restored wallpapers wait at least half a second and are checked again before they appear. A separate check continues during playback and manual pauses, even with auto-pause disabled.
+
+If Explorer replaces the icon view, the child loses its parent or the desktop moves above a taskbar or app, Atmos withdraws its own window. The player retries on its regular display checks without moving any other windows or clearing the assignment. If the shell layout is unsupported, the original desktop remains visible.
 
 ## Illustrated landscapes
 
@@ -52,7 +58,7 @@ rustup target add x86_64-pc-windows-gnu
 ./release.sh
 ```
 
-The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.11-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
+The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.12-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
 
 The Linux build of this Rust project supports CLI rendering and tests. Desktop playback and the native editor require Windows. The [GTK edition](../README.md#install-atmos) supports desktop playback on Linux with X11.
 

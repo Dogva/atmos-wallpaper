@@ -80,7 +80,9 @@ extern "C" {
     fn displays(out: *mut RawDisplay, n: i32) -> i32;
     fn monitor_edid(path: *const u16, base: *mut u8) -> i32;
     fn covered(win: HWND, r: &RECT) -> i32;
-    fn attach(r: &RECT) -> HWND;
+    fn prepare_wallpaper(r: &RECT) -> HWND;
+    fn reveal_wallpaper(win: HWND, r: &RECT) -> i32;
+    fn check_desktop(win: HWND, r: &RECT) -> i32;
     fn detach(win: HWND);
     fn alive(win: HWND) -> i32;
     fn pump() -> i32;
@@ -200,6 +202,7 @@ fn monitors() -> Vec<Display> {
 }
 struct Surface {
     hwnd: HWND,
+    reveal_at: Option<Instant>,
     dc: HDC,
     ctx: HGLRC,
     off: HDC,
@@ -213,9 +216,8 @@ impl Drop for Surface {
         unsafe {
             wglMakeCurrent(self.off, self.ctx);
             ReleaseDC(self.hwnd, self.dc);
-            if alive(self.hwnd) != 0 {
-                detach(self.hwnd)
-            }
+            // Also destroy a withdrawn window if its parent changed.
+            detach(self.hwnd)
         }
     }
 }
@@ -223,42 +225,49 @@ impl Surface {
     fn matches(&self, screen: &Display) -> bool {
         // Adding a screen to the left or above can shift Explorer's origin,
         // moving a child window even when this monitor's rectangle is unchanged.
-        let r = screen.rect;
-        let mut actual = r;
-        unsafe {
-            self.screen.dimensions() == screen.dimensions()
-                && alive(self.hwnd) != 0
-                && windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(
-                    self.hwnd,
-                    &mut actual,
-                ) != 0
-                && (actual.left, actual.top, actual.right, actual.bottom)
-                    == (r.left, r.top, r.right, r.bottom)
-        }
+        self.screen.dimensions() == screen.dimensions()
+            && unsafe { check_desktop(self.hwnd, &screen.rect) != 0 }
     }
     fn new(screen: Display, framing: Framing) -> Result<Self> {
         unsafe {
             let off = wglGetCurrentDC();
             let ctx = wglGetCurrentContext();
-            let hwnd = attach(&screen.rect);
-            ensure!(!hwnd.is_null(), "Cannot find Explorer's wallpaper surface");
+            let hwnd = prepare_wallpaper(&screen.rect);
+            ensure!(!hwnd.is_null(), "Explorer's wallpaper layer is unavailable");
             let dc = GetDC(hwnd);
-            let direct = context::format(dc).is_ok() && wglMakeCurrent(dc, ctx) != 0;
-            ensure!(wglMakeCurrent(off, ctx) != 0, "OpenGL context unavailable");
-            Ok(Self {
+            if dc.is_null() {
+                detach(hwnd);
+                bail!("Wallpaper device context unavailable");
+            }
+            let mut surface = Self {
                 hwnd,
+                reveal_at: Some(Instant::now()),
                 dc,
                 ctx,
                 off,
-                direct,
+                direct: false,
                 screen,
                 buf: vec![],
                 framing,
-            })
+            };
+            surface.direct = context::format(dc).is_ok() && wglMakeCurrent(dc, ctx) != 0;
+            ensure!(wglMakeCurrent(off, ctx) != 0, "OpenGL context unavailable");
+            Ok(surface)
         }
     }
     fn show(&mut self, target: Target) -> Result<()> {
         unsafe {
+            if let Some(ready) = self.reveal_at {
+                if Instant::now() < ready {
+                    return Ok(());
+                }
+                ensure!(
+                    reveal_wallpaper(self.hwnd, &self.screen.rect) != 0,
+                    "Explorer's wallpaper layer changed"
+                );
+                self.reveal_at = None;
+            }
+            ensure!(alive(self.hwnd) != 0, "Wallpaper window lost");
             let (w, h) = self.screen.dimensions();
             let layout = self.framing.placement((target.w, target.h), (w, h));
             if self.direct {
@@ -316,14 +325,21 @@ struct Output {
     mounted: bool,
 }
 impl Output {
-    fn new(d: Display, key: &str, prefs: &V) -> Result<Self> {
+    fn new(d: Display, key: &str, prefs: &V, restoring: bool) -> Result<Self> {
         let s = read(key)?;
         let framing = d.framing(prefs);
+        let mut surface = Surface::new(d, framing)?;
+        // Keep restored children hidden while the shell settles on startup,
+        // after an upgrade or when Explorer rebuilds the desktop.
+        if restoring {
+            surface.reveal_at = Some(Instant::now() + Duration::from_millis(500));
+        }
         let mut renderer =
             Renderer::for_display(&s, framing, d.dimensions(), on(prefs, "low_impact"))?;
         let frame = renderer.frame(&s, 0.)?;
-        let mut surface = Surface::new(d, framing)?;
-        surface.show(frame)?;
+        if !restoring {
+            surface.show(frame)?;
+        }
         Ok(Self {
             key: key.into(),
             s,
@@ -376,7 +392,7 @@ impl Player {
                 continue;
             }
             if let Some((scene, paused)) = self.session.assignment(&key) {
-                if let Ok(mut output) = Output::new(*screen, scene, &self.prefs) {
+                if let Ok(mut output) = Output::new(*screen, scene, &self.prefs, true) {
                     output.paused = paused;
                     self.outputs.insert(key, output);
                 }
@@ -464,7 +480,7 @@ impl Player {
             "apply" => {
                 let mut staged = vec![];
                 for d in targets {
-                    staged.push((d.output_key(), Output::new(d, key, &self.prefs)?))
+                    staged.push((d.output_key(), Output::new(d, key, &self.prefs, false)?))
                 }
                 if selected.is_none() {
                     self.session.set_all(Some(key));
@@ -702,6 +718,7 @@ pub fn serve() -> Result<()> {
     let mut last = Instant::now();
     let mut check = last;
     let mut cover = last;
+    let mut guard = last;
     loop {
         let event = unsafe { pump() };
         let now = Instant::now();
@@ -712,6 +729,14 @@ pub fn serve() -> Result<()> {
             player.battery = unsafe { on_battery() != 0 };
             player.sync();
             check = now + Duration::from_secs(2)
+        }
+        // Safety is independent of playback, manual pause and auto-pause.
+        // Dropping an unsafe surface keeps its assignment for the next sync.
+        if now >= guard || event == 2 {
+            player
+                .outputs
+                .retain(|_, o| o.surface.matches(&o.surface.screen));
+            guard = now + Duration::from_millis(250);
         }
         let paused = player.outputs.values().all(|o| o.paused);
         match unsafe { tray_command(paused as _) } {
@@ -726,7 +751,7 @@ pub fn serve() -> Result<()> {
         }
         let fps = player.fps();
         let render_start = Instant::now();
-        let mut wake = now + Duration::from_millis(500);
+        let mut wake = guard;
         let mut rendered = false;
         for o in player.outputs.values_mut() {
             let was_hidden = o.hidden;
@@ -738,7 +763,16 @@ pub fn serve() -> Result<()> {
             if o.hidden {
                 continue;
             }
-            let mut repaint = was_hidden || event != 0 || o.again.is_some_and(|t| t <= now);
+            if let Some(ready) = o.surface.reveal_at {
+                if ready > now {
+                    wake = wake.min(ready);
+                    continue;
+                }
+            }
+            let mut repaint = o.surface.reveal_at.is_some()
+                || was_hidden
+                || event != 0
+                || o.again.is_some_and(|t| t <= now);
             if o.again.is_some_and(|t| t <= now) {
                 o.again = if o.mounted {
                     None
@@ -765,7 +799,7 @@ pub fn serve() -> Result<()> {
                 }
                 wake = wake.min(o.due);
             }
-            if repaint && unsafe { alive(o.surface.hwnd) != 0 } {
+            if repaint {
                 if let Err(e) = o.surface.show(o.frame) {
                     eprintln!("{e}");
                     check = now

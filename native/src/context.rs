@@ -109,7 +109,10 @@ mod win {
                 null_mut(),
                 null_mut(),
             );
+            // GetDC(NULL) would target the entire screen.
+            ensure!(!win.is_null(), "Cannot create the offscreen window");
             let dc = GetDC(win);
+            ensure!(!dc.is_null(), "Cannot get the offscreen device context");
             format(dc)?;
             let ctx = wglCreateContext(dc);
             ensure!(

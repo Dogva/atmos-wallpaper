@@ -1,4 +1,4 @@
-Atmos • Rust preview 0.4.11 • Windows x64
+Atmos • Rust preview 0.4.12 • Windows x64
 
 Quit the old Atmos from its tray icon first. If you installed the MSI, open
 Atmos from the Start menu. For the portable ZIP, extract the entire archive
@@ -15,6 +15,9 @@ and run at up to 15 FPS, or 10 FPS on battery. Turn it off under Settings
 → Playback to restore the normal resolution and your saved frame limit.
 Auto-pause works separately on each display. Locking Windows or turning
 off the display suspends playback. PNG exports keep their usual resolution.
+When restoring wallpapers, Atmos waits briefly for Explorer. If it cannot
+place a wallpaper behind your apps and taskbar, it leaves that screen alone
+and retries automatically. Your monitor assignments stay saved.
 In Settings → Wallpaper framing, Fit keeps the entire scene visible. Supported
 weather scenes extend the sky on taller screens such as 16:10. Other scenes
 may have black bars. Fill crops to cover the monitor. Zoom ranges from 50% to 150%.
