@@ -1,4 +1,4 @@
-Atmos • Rust preview 0.4.9 • Windows x64
+Atmos • Rust preview 0.4.10 • Windows x64
 
 Quit the old Atmos from its tray icon first. If you installed the MSI, open
 Atmos from the Start menu. For the portable ZIP, extract the entire archive

@@ -1,4 +1,4 @@
-# Atmos 0.4.9 · native Windows preview
+# Atmos 0.4.10 · native Windows preview
 
 See [START HERE](START%20HERE.txt) for setup and Studio controls and [AGENTS.md](AGENTS.md) for automation. Quit any previous player before starting this one. Use **Save as a new copy** to keep the original wallpaper intact. Both editions use the same library. Set `ATMOS_HOME` to a separate directory to isolate experiments.
 
@@ -10,7 +10,9 @@ The camera projection path retains the existing simulation kernels in C and GLSL
 
 **Settings → Playback → Low impact** defaults to on. Animated desktops use a 1920 × 1080 pixel budget per display, scaled to the scene aspect ratio. Playback respects lower frame limits and caps higher ones at 15 FPS on AC power or 10 FPS on battery. Turn the setting off to restore the saved frame limit and normal resolution. Still scenes and PNG export keep their usual resolution.
 
-The player runs below normal CPU priority. Auto-pause checks each monitor for maximized and fullscreen windows, including those without focus. Windows lock and display-off notifications suspend all outputs independently of auto-pause. Studio also pauses its animation preview while unfocused in Low impact mode. Run `atmos-cli.exe status` to see the current frame limit, power source, playback state and internal render size of each active display.
+The player runs below normal CPU priority. **Pause when a display is covered** checks each monitor for maximized and fullscreen apps. It ignores transparent overlays and utility windows. Showing the desktop resumes animation on uncovered screens. Windows lock and display-off notifications suspend all outputs independently of auto-pause. Studio pauses its own preview while unfocused in Low impact mode.
+
+Run `atmos-cli.exe status` to check each monitor. The state `hidden` means the player is waiting for the display to become visible. The state `paused` means you need to choose **Resume**. You can switch off automatic pausing in **Settings → Playback** while keeping **Low impact** on.
 
 ## Illustrated landscapes
 
@@ -46,7 +48,7 @@ rustup target add x86_64-pc-windows-gnu
 ./release.sh
 ```
 
-The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.9-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
+The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.10-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
 
 The Linux build of this Rust project supports CLI rendering and tests. Desktop playback and the native editor require Windows. The [GTK edition](../README.md#install-atmos) supports desktop playback on Linux with X11.
 

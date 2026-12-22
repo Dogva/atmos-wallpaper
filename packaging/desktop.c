@@ -171,27 +171,58 @@ API int alive(HWND surface) {
 
 typedef struct Coverage {
     const RECT *rect;
-    HWND shell, parent;
-    HMONITOR monitor;
+    RECT work;
+    HWND shell, parent, foreground;
     int hidden;
 } Coverage;
 
-/* A maximized window can still cover a secondary screen after losing focus.
-   Ignore shell windows, transparent overlays and windows on other desktops. */
+static BOOL desktop_window(HWND window, HWND shell) {
+    if (!window) return FALSE;
+    if (window == shell || window == GetDesktopWindow()) return TRUE;
+    WCHAR name[128] = {0};
+    GetClassNameW(window, name, ARRAYSIZE(name));
+    return !lstrcmpW(name, L"WorkerW") || !lstrcmpW(name, L"Progman") ||
+           !lstrcmpW(name, L"SHELLDLL_DefView");
+}
+
+static BOOL contains_rect(const RECT *r, const RECT *area) {
+    return r->left <= area->left && r->top <= area->top &&
+           r->right >= area->right && r->bottom >= area->bottom;
+}
+
+static HWND window_at_center(const RECT *work) {
+    POINT center = {(work->left + work->right) / 2, (work->top + work->bottom) / 2};
+    return GetAncestor(WindowFromPoint(center), GA_ROOT);
+}
+
+/* WS_VISIBLE also applies to transparent and non-interactive desktop helpers.
+   Only count layered windows when we can establish that they are opaque. */
+static BOOL overlay(HWND window, LONG_PTR ex) {
+    if (ex & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) return TRUE;
+    if (ex & WS_EX_LAYERED) {
+        BYTE alpha;
+        DWORD flags;
+        if (!GetLayeredWindowAttributes(window, NULL, &alpha, &flags) ||
+            (flags & LWA_COLORKEY) || !(flags & LWA_ALPHA) || alpha != 255) return TRUE;
+    }
+    return FALSE;
+}
+
 static BOOL CALLBACK covers_display(HWND current, LPARAM data) {
     Coverage *check = (Coverage *)data;
     if (current == check->shell || current == check->parent ||
         !IsWindowVisible(current) || IsIconic(current)) return TRUE;
-    const RECT *m = check->rect;
     RECT r;
     if (!GetWindowRect(current, &r)) return TRUE;
-    if (!(r.left<=m->left && r.top<=m->top && r.right>=m->right && r.bottom>=m->bottom)
-        && !(check->monitor && IsZoomed(current) &&
-             MonitorFromWindow(current, MONITOR_DEFAULTTONULL) == check->monitor)) return TRUE;
-    if (GetWindowLongPtrW(current, GWL_EXSTYLE) & WS_EX_TRANSPARENT) return TRUE;
-    WCHAR name[128] = {0};
-    GetClassNameW(current, name, 128);
-    if (!lstrcmpW(name,L"WorkerW") || !lstrcmpW(name,L"Progman")) return TRUE;
+    BOOL maximized = IsZoomed(current) && contains_rect(&r, &check->work);
+    if (!maximized && !contains_rect(&r, check->rect)) return TRUE;
+    LONG_PTR ex = GetWindowLongPtrW(current, GWL_EXSTYLE);
+    if (desktop_window(current, check->shell) || overlay(current, ex)) return TRUE;
+    /* A borderless game on another display can lose focus. For an ambiguous
+       background popup, require a hit on that display before pausing it. */
+    if (current != check->foreground && !maximized && !(ex & WS_EX_APPWINDOW) &&
+        !(GetWindowLongPtrW(current, GWL_STYLE) & WS_CAPTION) &&
+        window_at_center(&check->work) != current) return TRUE;
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(current, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)))
         && cloaked) return TRUE;
@@ -200,8 +231,18 @@ static BOOL CALLBACK covers_display(HWND current, LPARAM data) {
 }
 
 API int covered(HWND surface, const RECT *m) {
-    Coverage check = {m, GetShellWindow(), GetParent(surface),
-                      MonitorFromRect(m, MONITOR_DEFAULTTONULL), 0};
+    Coverage check = {m, *m, GetShellWindow(), GetParent(surface), GetForegroundWindow(), 0};
+    MONITORINFO info = {sizeof(info)};
+    if (GetMonitorInfoW(MonitorFromRect(m, MONITOR_DEFAULTTONULL), &info))
+        check.work = info.rcWork;
+    if (desktop_window(check.foreground, check.shell)) {
+        /* Show Desktop can leave windows marked visible behind Explorer.
+           With multiple screens the desktop can have focus while another
+           display is genuinely covered. Check that display independently. */
+        if (GetSystemMetrics(SM_CMONITORS) == 1) return 0;
+        HWND top = window_at_center(&check.work);
+        if (top == check.parent || desktop_window(top, check.shell)) return 0;
+    }
     EnumWindows(covers_display, (LPARAM)&check);
     return check.hidden;
 }

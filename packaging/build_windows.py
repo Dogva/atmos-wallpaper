@@ -185,7 +185,7 @@ def stage(work, target):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/drift/windows")
-    parser.add_argument("--version", default="0.4.9")
+    parser.add_argument("--version", default="0.4.10")
     args = parser.parse_args()
     dest = ROOT / "dist"
     dest.mkdir(exist_ok=True)
