@@ -8,6 +8,8 @@ mod library;
 mod model;
 #[cfg(any(windows, test))]
 mod monitor;
+#[cfg(any(windows, test))]
+mod pacing;
 #[cfg(windows)]
 mod player;
 mod renderer;
@@ -75,9 +77,10 @@ mod tests {
     use library::*;
     use serde_json::json;
     #[test]
-    fn low_impact_by_default_and_never_raises_a_user_limit() {
-        assert_eq!(frame_limit(&json!({}), false), 15);
-        assert_eq!(frame_limit(&json!({"fps":60}), true), 10);
+    fn defaults_to_sixty_and_respects_low_impact_and_user_limits() {
+        assert_eq!(frame_limit(&json!({}), false), 60);
+        assert_eq!(frame_limit(&json!({"low_impact":true}), false), 15);
+        assert_eq!(frame_limit(&json!({"fps":60, "low_impact":true}), true), 10);
         assert_eq!(frame_limit(&json!({"fps":8}), false), 8);
         assert_eq!(
             frame_limit(&json!({"fps":30, "low_impact":false}), true),
@@ -128,6 +131,13 @@ mod tests {
         let s = &json!({"layers":[{"type":"hills"},{"type":"clock"}]});
         assert!(clock_visible(s));
         assert!(!moving(s));
+    }
+    #[test]
+    fn opaque_world_suppresses_hidden_animation_and_clock_deadlines() {
+        let mut s = json!({"layers":[{"type":"rain"},{"type":"clock"},{"type":"world","speed":0}]});
+        assert!(!moving(&s) && !clock_visible(&s));
+        s["layers"][2]["opacity"] = json!(0.5);
+        assert!(moving(&s) && clock_visible(&s));
     }
     #[test]
     fn idle_scene() {

@@ -217,11 +217,15 @@ class Offscreen(Resources):
         self.surface.mark_dirty()
         g.BindFramebuffer(FBO, 0)
 
-    def draw(self, ctx, t, wind, w, h, alpha):
+    def image(self, t, wind):
         if self.last != t:
             with self.gl.current():
                 self.frame(t, wind)
             self.last = t
+        return self.surface
+
+    def draw(self, ctx, t, wind, w, h, alpha):
+        self.image(t, wind)
         ctx.save()
         ctx.scale(w / self.width, h / self.height)
         ctx.set_source_surface(self.surface)

@@ -37,6 +37,10 @@ class SceneTests(unittest.TestCase):
 
     def test_playback_limits_keep_user_preferences(self):
         prefs = scenes.settings()
+        self.assertFalse(prefs["low_impact"])
+        self.assertEqual(scenes.frame_limit(prefs), 60)
+        (self.home / "settings.json").write_text(json.dumps({"low_impact": True, "fps": 24}))
+        prefs = scenes.settings()
         self.assertTrue(prefs["low_impact"])
         self.assertEqual(scenes.frame_limit(prefs), 15)
         self.assertEqual(scenes.frame_limit(prefs, battery=True), 10)
@@ -89,6 +93,21 @@ class SceneTests(unittest.TestCase):
 
         self.assertTrue(windows_program.trusted(scenes.KOI_SOURCE))
         self.assertFalse(windows_program.trusted(scenes.KOI_SOURCE + "# changed"))
+
+    def test_opaque_landscape_reuses_desktop_surface(self):
+        scene = scenes.read("last-train")
+        scene["layers"].insert(0, {"type": "rain"})
+        renderer = Renderer(scene, 320, 180)
+        self.assertIsNone(renderer.base)
+        source = renderer.dynamic[0][1]
+        self.assertIs(renderer.desktop_frame(3), source.surface)
+        self.assertEqual(bytes(source.surface.get_data()), bytes(renderer.frame(3).get_data()))
+        scene["layers"][1]["speed"] = 0
+        self.assertEqual(scenes.motion(scene), "still")
+        renderer = Renderer(scene, 320, 180)
+        self.assertIs(renderer.desktop_frame(3), renderer.base)
+        scene["layers"][1]["visible"] = False
+        self.assertEqual(scenes.motion(scene), "animated")
 
     def test_landscape_controls(self):
         for key in ("ember-cape", "last-train", "far-side"):

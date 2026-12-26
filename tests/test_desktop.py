@@ -9,7 +9,29 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from atmos_app import scenes
+from atmos_app import playback, player, scenes
+
+
+class VisibilityTests(unittest.TestCase):
+    def test_per_monitor_limits(self):
+        prefs = {"auto_pause": True, "fps": 60}
+        left = (-800, 0, 800, 600)
+        right = (0, 0, 800, 600)
+        editor = ((10, 20, 400, 240), False, True)
+        maximized = ((-808, -8, 816, 580), True, False)
+        windows = [editor, maximized]
+        self.assertEqual(player.desktop_visibility(left, windows), playback.COVERED)
+        self.assertEqual(player.desktop_visibility(right, windows), playback.PARTIAL)
+        self.assertEqual(player.desktop_visibility(right, [maximized]), playback.CLEAR)
+        self.assertEqual(player.desktop_visibility(right, [(right, False, False)]), playback.COVERED)
+        self.assertEqual(scenes.frame_limit(prefs, visibility=playback.CLEAR), 60)
+        self.assertEqual(scenes.frame_limit(prefs, visibility=playback.PARTIAL), 10)
+        self.assertEqual(scenes.frame_limit(prefs, visibility=playback.COVERED), 0)
+        prefs["fps"] = 5
+        self.assertEqual(scenes.frame_limit(prefs, visibility=playback.PARTIAL), 5)
+        prefs["auto_pause"] = False
+        self.assertEqual(scenes.frame_limit(prefs, visibility=playback.COVERED), 5)
+        self.assertEqual(scenes.frame_limit(prefs, visibility=playback.CLEAR, asleep=True), 0)
 
 
 @unittest.skipUnless(shutil.which("Xvfb"), "install xvfb for desktop integration")
@@ -48,7 +70,7 @@ class DesktopTests(unittest.TestCase):
     def test_low_impact_changes_while_paused(self):
         try:
             status = self.cli("apply", "last-train")
-            self.assertEqual(status["fps"], 10 if status["on_battery"] else 15)
+            self.assertEqual(status["fps"], 60)
             self.cli("pause")
             for enabled in (False, True):
                 (Path(self.env["ATMOS_HOME"]) / "settings.json").write_text(
@@ -60,7 +82,8 @@ class DesktopTests(unittest.TestCase):
                 )
                 result = self.cli("status")
                 self.assertEqual(result["state"], "paused")
-                self.assertEqual(result["fps"], status["fps"] if enabled else 45)
+                limit = 10 if result["on_battery"] else 15
+                self.assertEqual(result["fps"], limit if enabled else 45)
         finally:
             self.cli("stop")
 
@@ -107,10 +130,56 @@ class DesktopTests(unittest.TestCase):
         finally:
             self.cli("stop")
 
+    def test_preview_suspends_when_unfocused(self):
+        subprocess.run(
+            [sys.executable, "-c", FOCUS_TEST], cwd=scenes.ROOT, env=self.env, timeout=10, check=True
+        )
+
     def test_wallpaper_import(self):
         subprocess.run(
             [sys.executable, "-c", IMPORT_TEST], cwd=scenes.ROOT, env=self.env, timeout=15, check=True
         )
+
+
+FOCUS_TEST = """
+from atmos_app.widgets import Gdk, Gtk, GLib, Preview
+
+def settle():
+    GLib.timeout_add(150, Gtk.main_quit)
+    Gtk.main()
+
+app, other = Gtk.Window(), Gtk.Window()
+preview = Preview({"background": {"colors": ["#112233", "#223344"]}, "layers": [{"type": "rain"}]})
+app.set_default_size(320, 180)
+app.add(preview)
+app.show_all()
+other.show()
+app.get_window().focus(Gdk.CURRENT_TIME)
+settle()
+assert preview.clock.tick and not preview.clock.timeout
+other.get_window().focus(Gdk.CURRENT_TIME)
+settle()
+assert not preview.clock.tick and not preview.clock.timeout
+elapsed = preview.clock.elapsed()
+settle()
+assert preview.clock.elapsed() == elapsed
+app.get_window().focus(Gdk.CURRENT_TIME)
+settle()
+assert preview.clock.tick and preview.clock.elapsed() > elapsed
+preview.toggle()
+other.get_window().focus(Gdk.CURRENT_TIME)
+settle()
+app.get_window().focus(Gdk.CURRENT_TIME)
+settle()
+assert preview.paused and not preview.clock.tick
+preview.fps = 10
+preview.toggle()
+assert preview.clock.timeout and not preview.clock.tick
+app.hide()
+assert not preview.clock.timeout
+app.destroy()
+other.destroy()
+"""
 
 
 IMPORT_TEST = """
@@ -187,11 +256,11 @@ assert scroll.get_value() == position
 w, h = app.preview.size
 assert abs(w - h * app.items[app.selected]["aspect"]) <= 1
 assert app.preview.renderer.offset == (0, 0)
-assert all(tile.get_child().timer is None for tile in app.tiles)
+assert all(not tile.get_child().clock.tick and not tile.get_child().clock.timeout for tile in app.tiles)
 app.hero_tools.get_children()[0].clicked()
-assert app.preview.paused and app.preview.timer is None
+assert app.preview.paused and not app.preview.clock.tick and not app.preview.clock.timeout
 app.favorite(app.selected)
-assert app.preview.paused and app.preview.timer is None
+assert app.preview.paused and not app.preview.clock.tick and not app.preview.clock.timeout
 # A workspace change must also dispose open popovers outside the content tree.
 anchor = app.hero_tools.get_children()[0]
 menu = ui.popover(anchor)

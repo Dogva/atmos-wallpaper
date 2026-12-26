@@ -316,7 +316,7 @@ class App(Gtk.Window):
         self.preview = Preview(scene, fps=scenes.frame_limit(self.prefs))
         if keep_time:
             self.preview.renderer = renderer
-            self.preview.started, self.preview.frozen = prior.started, prior.frozen
+            self.preview.clock.frozen = prior.elapsed()
             self.preview.paused = prior.paused
 
         world = any(l["type"] == "world" for l in scene["layers"])
@@ -486,17 +486,21 @@ class App(Gtk.Window):
 
     def fullscreen_preview(self, scene):
         previous = self.studio.preview if self.studio else self.preview
-        previous.cancel()
+        previous.clock.stop()
         win = Gtk.Window(transient_for=self, modal=True)
-        win.connect("destroy", lambda *_: previous.schedule())
         win.set_decorated(False)
         win.fullscreen()
         stage = Gtk.Overlay()
         win.add(stage)
         preview = Preview(scene, "fullscreen", scenes.frame_limit(self.prefs))
-        preview.started = previous.started
-        preview.frozen = previous.frozen
+        preview.clock.frozen = previous.elapsed()
         preview.paused = previous.paused
+
+        def restore(*_):
+            previous.clock.frozen = preview.elapsed()
+            previous.schedule()
+
+        win.connect("destroy", restore)
         stage.add(preview)
         controls = box(8)
         self.preview_controls(preview, controls, scene, fullscreen=win)
@@ -991,7 +995,8 @@ class App(Gtk.Window):
             add(box(12), (label("Low impact"),), low),
             label("Limits motion to 1080p and 15 FPS, or 10 FPS on battery.", "small muted", wrap=True),
             add(box(12), (label("Frame limit"),), rates),
-            add(box(12), (label("Pause for maximized or fullscreen apps", "small", wrap=True),), switch),
+            add(box(12), (label("Save power behind other apps", "small", wrap=True),), switch),
+            label("Limits motion to 10 FPS behind an app and pauses when covered.", "small muted", wrap=True),
         )
         self.playback_controls(pop, content, player.control())
         auto = Gtk.Switch(active=self.prefs.get("auto_updates", True), valign=CENTER)

@@ -102,7 +102,8 @@ impl Renderer {
             gl::PixelStorei(gl::UNPACK_ALIGNMENT, 1);
             gl::PixelStorei(gl::UNPACK_ROW_LENGTH, 0)
         }
-        if let (Some(m), Some(l)) = (&mut self.model, world(s).filter(|l| on(l, "visible"))) {
+        let world = world(s).filter(|l| on(l, "visible") && n(l, "opacity", 1.) > 0.);
+        if let (Some(m), Some(l)) = (&mut self.model, world) {
             let t = t * n(l, "speed", 1.) as f64;
             if let Some(sim) = &mut self.sim {
                 sim.draw(g, m, l, t, &self.wind, src)?
@@ -228,10 +229,6 @@ fn environment(
             continue;
         }
         target.begin(g.empty);
-        let u = program!(g, "screen.vert", "sky.frag");
-        common(u, cam);
-        u.b("clouds", on(l, "clouds"));
-        screen();
         unsafe {
             gl::Enable(gl::DEPTH_TEST);
             gl::VertexAttrib4f(3, 1., 1., 1., 1.)
@@ -276,7 +273,14 @@ fn environment(
             "shine",
             0.98 + 0.045 * (3.41 * t).sin() + 0.016 * (8.2 * t).cos(),
         );
-        bind(1, if reflect { 0 } else { reflection.tex });
+        bind(
+            1,
+            if reflect || level.is_none() {
+                0
+            } else {
+                reflection.tex
+            },
+        );
         for i in &m.order {
             let node = &m.nodes[i];
             let mode = &modes[i];
@@ -305,6 +309,19 @@ fn environment(
                 bind(0, part.tex);
                 part.draw()
             }
+        }
+        // Shade the sky only where the opaque meshes left clear depth. This
+        // also avoids marching clouds behind geometry in the reflection pass.
+        let u = program!(g, "screen.vert", "sky.frag");
+        common(u, cam);
+        u.b("clouds", on(l, "clouds"));
+        unsafe {
+            gl::BindVertexArray(g.empty);
+            gl::DepthRange(1., 1.);
+            gl::DepthFunc(gl::EQUAL);
+            screen();
+            gl::DepthFunc(gl::LESS);
+            gl::DepthRange(0., 1.);
         }
     }
     if on(l, "rain") || on(l, "fireflies") {

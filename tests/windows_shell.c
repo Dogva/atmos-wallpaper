@@ -1,5 +1,7 @@
 /* A tiny test desktop for isolated Wine displays without Explorer. Never run
- * this fixture in a real desktop session or bundle it with the app. */
+ * this fixture in a real desktop session or bundle it with the app.
+ * With "classic recovery" or "raised recovery", pause the player after
+ * apply. Wait for "wallpaper recovered" before resuming and stopping. */
 #define WIN32_LEAN_AND_MEAN
 #define UNICODE
 #include <windows.h>
@@ -18,7 +20,8 @@ static HWND make(LPCWSTR name, HWND parent, int size, int color) {
 }
 
 int main(int argc, char *argv[]) {
-    if (argc != 2 || !GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) return 2;
+    int recovery = argc == 3 && !strcmp(argv[2], "recovery");
+    if ((argc != 2 && !recovery) || !GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) return 2;
     int raised = strcmp(argv[1], "raised") == 0;
     int extent = max(GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
     HWND worker = raised ? NULL : make(L"WorkerW", NULL, extent, COLOR_WINDOWFRAME);
@@ -46,7 +49,9 @@ int main(int argc, char *argv[]) {
     SetForegroundWindow(icon_parent);
     puts("ready");
     fflush(stdout);
-    int seen = 0;
+    int seen = 0, disturb = -1;
+    HWND bar = NULL;
+    UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     for (int i=0; i<600; ++i) {
         MSG msg;
         while (PeekMessageW(&msg,NULL,0,0,PM_REMOVE)) {
@@ -54,7 +59,23 @@ int main(int argc, char *argv[]) {
             DispatchMessageW(&msg);
         }
         HWND child = FindWindowExW(raised ? prog : worker, NULL, L"AtmosLiveWallpaper", NULL);
-        if (child && IsWindowVisible(child)) {
+        if (recovery && disturb >= 0 && i >= disturb && !bar) {
+            bar = make(L"Shell_SecondaryTrayWnd", NULL, extent, COLOR_WINDOW);
+            if (!bar) return 6;
+            SetWindowLongPtrW(bar, GWL_EXSTYLE, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+            MoveWindow(bar, left, top + GetSystemMetrics(SM_CYSCREEN) - 40, extent, 40, TRUE);
+        }
+        if (bar && recovery) {
+            // Wine can raise a newly created window again after its first
+            // paint. Hold this simulated fault until the player withdraws.
+            if (!SetWindowPos(bar, HWND_BOTTOM, 0,0,0,0, flags)) return 6;
+            if (i > disturb + 20) return 7;
+            if (!child || !IsWindowVisible(child)) {
+                puts("unsafe wallpaper withdrawn");
+                if (!SetWindowPos(bar, HWND_TOP, 0,0,0,0, flags)) return 6;
+                seen = recovery = 0;
+            }
+        } else if (child && IsWindowVisible(child)) {
             HWND above = GetWindow(worker,GW_HWNDPREV);
             while (above && above != icon_parent) above = GetWindow(above,GW_HWNDPREV);
             if (!IsWindowVisible(icons) || (raised && GetWindow(child,GW_HWNDPREV) != icons)
@@ -63,7 +84,12 @@ int main(int argc, char *argv[]) {
                 return 4;
             }
             if (!seen) {
-                puts("wallpaper below icons");
+                if (recovery) disturb = i + 15;
+                if (bar) {
+                    POINT point = {left + 200, top + GetSystemMetrics(SM_CYSCREEN) - 20};
+                    if (WindowFromPoint(point) != bar) return 8;
+                }
+                puts(bar ? "wallpaper recovered" : "wallpaper below icons");
                 fflush(stdout);
                 seen = 1;
             }

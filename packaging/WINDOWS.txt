@@ -1,4 +1,4 @@
-Atmos - Windows x64 preview 0.4.12
+Atmos - Windows x64 preview 0.4.13
 
 Extract the entire ZIP to its own folder. Open Atmos.exe to launch the editor.
 Keep the runtime folder next to the executable. No Python install is required.

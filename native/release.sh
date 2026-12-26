@@ -18,8 +18,11 @@ cp "$stage/atmos.ico" "$out/assets/atmos.ico"
 cp launch.rc atmos.manifest "$stage/"
 (cd "$stage"; x86_64-w64-mingw32-windres -i launch.rc -o atmos.res.o -O coff)
 export ATMOS_RES="$stage/atmos.res.o"
-# Keep local Cargo dependency paths out of public panic messages.
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/builder"
+# Remap both dependencies and generated bindings, even for checkouts
+# outside the home directory. Cargo's encoded flags allow spaces in paths.
+flags=${RUSTFLAGS:-}
+flags=${CARGO_ENCODED_RUSTFLAGS:-${flags// /$'\x1f'}}
+export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$'\x1f'}--remap-path-prefix=$HOME=/builder"$'\x1f'"--remap-path-prefix=$root=/builder/atmos"
 cargo build --locked --release --target "$target"
 cp "target/$target/release/atmos.exe" "$out/Atmos.exe"
 rustc -O --target "$target" --remap-path-prefix="$HOME=/builder" -C strip=symbols -C link-arg="$ATMOS_RES" cli.rs -o "$out/atmos-cli.exe"

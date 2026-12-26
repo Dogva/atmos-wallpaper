@@ -187,6 +187,7 @@ pub struct Simulation {
     mist: Target,
     ripples: Target,
     cover: u32,
+    uploaded_cover: Option<i32>,
     drops: Batch,
     rings: Batch,
     bloom: Vec<(Target, Target)>,
@@ -364,6 +365,7 @@ impl Simulation {
             mist,
             ripples,
             cover,
+            uploaded_cover: None,
             bloom,
             drops: Batch::new(g, 3),
             rings: Batch::new(g, 2),
@@ -390,6 +392,11 @@ impl Simulation {
         } else {
             (t * 60. + 1e-5) as i32
         };
+        // Multiple draws can land on one fixed simulation step. The field
+        // textures already match the kernel until it advances or resets.
+        if self.tick == Some(target) && self.seed == wind.simulation_seed() {
+            return flags;
+        }
         let s = self.state.as_mut_ptr().cast();
         unsafe {
             if self.seed != wind.simulation_seed()
@@ -409,6 +416,7 @@ impl Simulation {
                 self.seed = wind.simulation_seed();
                 self.tick = Some(start);
                 self.keys.clear();
+                self.uploaded_cover = None;
                 if modern {
                     bh_init(s, &self.layout, wind.simulation_seed(), start)
                 } else {
@@ -532,17 +540,22 @@ impl Simulation {
                     gl::Enable(gl::SCISSOR_TEST);
                     gl::Scissor(0, k.rows, slot.w, rows - k.rows);
                     bind(0, self.cover);
-                    gl::TexSubImage2D(
-                        TEX,
-                        0,
-                        0,
-                        0,
-                        128,
-                        128,
-                        gl::RED,
-                        gl::FLOAT,
-                        k.cover.as_ptr().cast(),
-                    );
+                    // A cloud key is shaded over two seconds of row batches.
+                    // All of those draws use the same coverage map.
+                    if self.uploaded_cover != Some(k.index) {
+                        gl::TexSubImage2D(
+                            TEX,
+                            0,
+                            0,
+                            0,
+                            128,
+                            128,
+                            gl::RED,
+                            gl::FLOAT,
+                            k.cover.as_ptr().cast(),
+                        );
+                        self.uploaded_cover = Some(k.index);
+                    }
                     gl::BindVertexArray(empty)
                 }
                 let u = program!(g, "screen.vert", "bluehour/sky.frag");

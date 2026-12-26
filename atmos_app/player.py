@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import gltf, scenes
+from . import gltf, playback, scenes
 
 
 def endpoint():
@@ -114,6 +114,25 @@ def render_size(width, height, low_impact, aspect=None):
     return max(2, round(width * scale)), max(2, round(height * scale))
 
 
+def desktop_visibility(monitor, windows):
+    """Classify a single X11 monitor using windows on the current workspace."""
+    x, y, w, h = monitor
+    visibility = playback.CLEAR
+    for (left, top, width, height), maximized, active in windows:
+        right, bottom = left + width, top + height
+        if left >= x + w or right <= x or top >= y + h or bottom <= y:
+            continue
+        if left <= x and top <= y and right >= x + w and bottom >= y + h:
+            return playback.COVERED
+        if maximized:
+            # Ignore borders that extend onto an adjacent monitor.
+            if left <= x + w / 2 < right and top <= y + h / 2 < bottom:
+                return playback.COVERED
+        elif active:
+            visibility = playback.PARTIAL
+    return visibility
+
+
 def run_desktop(path):
     import signal
 
@@ -123,9 +142,10 @@ def run_desktop(path):
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     gi.require_version("Wnck", "3.0")
-    from gi.repository import Gdk, GLib, Gtk, Wnck
+    from gi.repository import Gdk, Gio, GLib, Gtk, Wnck
 
     from .render import Renderer, load_font
+    from .widgets import FrameClock
 
     load_font()
     Path(path).unlink(missing_ok=True)
@@ -136,13 +156,18 @@ def run_desktop(path):
     screen.force_update()
 
     class Desktop:
-        def __init__(self, monitor, scene, limit):
-            geometry = self.geometry = monitor.get_geometry()
-            self.covered = False
+        def __init__(self, monitor, scene, limit, elapsed):
+            geometry = monitor.get_geometry()
+            # libwnck uses X11 pixels, GDK exposes logical coordinates.
+            scale = monitor.get_scale_factor()
+            rect = geometry.x, geometry.y, geometry.width, geometry.height
+            self.bounds = tuple(scale * n for n in rect)
             w, h = render_size(geometry.width, geometry.height, limit, scene.get("aspect"))
             self.scale = geometry.width / w, geometry.height / h
             self.renderer = Renderer(scene, w, h)
             window = self.window = Gtk.Window()
+            self.clock = FrameClock(window, elapsed)
+            self.fps = None
             window.set_title("Atmos wallpaper")
             # Mutter stacks BELOW windows above desktop icons. Use the desktop
             # layer alone and lower within it after mapping the window.
@@ -157,6 +182,7 @@ def run_desktop(path):
             window.set_default_size(geometry.width, geometry.height)
             window.move(geometry.x, geometry.y)
             window.connect("draw", self.draw)
+            window.connect("destroy", lambda *_: self.clock.stop())
             window.realize()
             window.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
             window.get_window().set_pass_through(True)
@@ -166,7 +192,7 @@ def run_desktop(path):
         def draw(self, _, ctx):
             try:
                 ctx.scale(*self.scale)
-                self.renderer.draw(ctx, elapsed())
+                self.renderer.draw(ctx, self.clock.elapsed())
             except (ValueError, OSError, cairo.Error) as exc:
                 print(f"Scene stopped: {exc}", flush=True)
                 Gtk.main_quit()
@@ -176,45 +202,43 @@ def run_desktop(path):
     current = None
     prefs = scenes.settings()
     battery = on_battery()
-    timer = None
+    power_timer = None
     rate = "still"
-    paused = covered = False
-    started = time.monotonic()
-    frozen = None
-
-    def elapsed():
-        return (frozen if frozen is not None else time.monotonic()) - started
-
-    def redraw():
-        for desktop in desktops:
-            if not desktop.covered:
-                desktop.window.queue_draw()
-        return True
-
-    def clock_tick():
-        nonlocal timer
-        redraw()
-        timer = GLib.timeout_add(int(1000 * (60 - time.time() % 60)) + 1, clock_tick)
-        return False
+    paused = covered = asleep = False
 
     def schedule():
-        nonlocal timer, frozen, started
-        if timer:
-            GLib.source_remove(timer)
-            timer = None
-        if paused or covered:
-            if frozen is None:
-                frozen = time.monotonic()
-            return
-        if frozen is not None:
-            started += time.monotonic() - frozen
-            frozen = None
-        if rate == "clock":
-            clock_tick()
-        else:
-            redraw()
-            if rate == "animated":
-                timer = GLib.timeout_add(round(1000 / scenes.frame_limit(prefs, battery)), redraw)
+        nonlocal covered, power_timer, battery
+        windows = []
+        if prefs["auto_pause"] and not (paused or asleep or screen.get_showing_desktop()):
+            workspace = screen.get_active_workspace()
+            for win in screen.get_windows():
+                if win.get_window_type() not in (Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG):
+                    continue
+                if win.is_minimized() or win.is_shaded():
+                    continue
+                if workspace and not win.is_visible_on_workspace(workspace):
+                    continue
+                maximized = win.is_maximized() or win.is_fullscreen()
+                windows.append((win.get_geometry(), maximized, win.is_active()))
+        levels = [desktop_visibility(desktop.bounds, windows) for desktop in desktops]
+        watch_power = (
+            prefs["low_impact"] and rate == "animated" and not (paused or asleep)
+            and any(level != playback.COVERED for level in levels)
+        )
+        if watch_power and not power_timer:
+            battery = on_battery()
+            power_timer = GLib.timeout_add_seconds(5, check_power)
+        elif not watch_power and power_timer:
+            GLib.source_remove(power_timer)
+            power_timer = None
+        for desktop, visibility in zip(desktops, levels):
+            fps = 0 if paused else scenes.frame_limit(
+                prefs, battery, visibility=visibility, asleep=asleep
+            )
+            if desktop.fps != fps:
+                desktop.fps = fps
+                desktop.clock.start(rate, fps)
+        covered = bool(desktops) and all(not desktop.fps for desktop in desktops)
 
     def check_power():
         nonlocal battery
@@ -225,46 +249,48 @@ def run_desktop(path):
                 schedule()
         return True
 
-    def visibility(*_):
-        nonlocal covered
-        workspace = screen.get_active_workspace()
-        covers = []
-        if prefs["auto_pause"] and workspace:
-            covers = [
-                win.get_geometry()
-                for win in screen.get_windows()
-                if (win.is_fullscreen() or win.is_maximized())
-                and not win.is_minimized()
-                and win.is_visible_on_workspace(workspace)
-            ]
-        for desktop in desktops:
-            g = desktop.geometry
-            cx, cy = g.x + g.width // 2, g.y + g.height // 2
-            was_covered = desktop.covered
-            desktop.covered = any(x <= cx < x + w and y <= cy < y + h for x, y, w, h in covers)
-            if was_covered and not desktop.covered:
-                desktop.window.queue_draw()
-        hidden = bool(desktops) and all(d.covered for d in desktops)
-        if hidden != covered:
-            covered = hidden
-            schedule()
-        return True
+    # Window-manager events replace the periodic foreground-window poll.
+    # Coalesce geometry notifications while dragging or resizing a window.
+    pending = None
+
+    def update():
+        nonlocal pending
+        pending = None
+        schedule()
+        return False
+
+    def changed(*_):
+        nonlocal pending
+        if not pending and prefs["auto_pause"] and not (paused or asleep):
+            pending = GLib.timeout_add(100, update)
+
+    def watch_window(_, window):
+        for signal_name in ("state-changed", "geometry-changed", "workspace-changed"):
+            window.connect(signal_name, changed)
+        changed()
+
+    def screensaver_changed(_bus, _name, _path, _iface, _signal, params):
+        nonlocal asleep
+        (asleep,) = params.unpack()
+        schedule()
 
     def apply(key):
-        nonlocal current, desktops, started, paused, frozen, rate, prefs
+        nonlocal current, desktops, paused, rate, prefs
         scene = scenes.read(key)
         settings = scenes.settings()
         limit = settings["low_impact"] and scenes.motion(scene) == "animated"
-        new = [Desktop(display.get_monitor(i), scene, limit) for i in range(display.get_n_monitors())]
+        new = []
+        for i in range(display.get_n_monitors()):
+            elapsed = desktops[i].clock.elapsed() if key == current and i < len(desktops) else 0
+            new.append(Desktop(display.get_monitor(i), scene, limit, elapsed))
         for old in desktops:
             old.window.destroy()
         desktops = new
         if key != current:
-            started, paused, frozen = time.monotonic(), False, None
+            paused = False
         current = key
         rate = scenes.motion(scene)
         prefs = settings
-        visibility()
         schedule()
 
     def message(*_):
@@ -283,20 +309,20 @@ def run_desktop(path):
                     apply(current)
                 else:
                     prefs = settings
-                    visibility()
                     schedule()
             elif command == "stop":
                 Gtk.main_quit()
             state = "paused" if paused else "hidden" if covered else "playing"
+            battery_status = battery if power_timer else on_battery()
             result = (
                 {"state": "stopped", "id": None}
                 if command == "stop"
                 else {
                     "state": state,
                     "id": current,
-                    "fps": scenes.frame_limit(prefs, battery),
+                    "fps": scenes.frame_limit(prefs, battery_status),
                     "low_impact": prefs["low_impact"],
-                    "on_battery": battery,
+                    "on_battery": battery_status,
                     "motion": rate,
                 }
             )
@@ -316,8 +342,23 @@ def run_desktop(path):
 
     Gdk.Screen.get_default().connect("monitors-changed", monitors_changed)
     GLib.io_add_watch(server, GLib.PRIORITY_DEFAULT, GLib.IO_IN, message)
-    GLib.timeout_add_seconds(1, visibility)
-    GLib.timeout_add_seconds(5, check_power)
+    screen.connect("window-opened", watch_window)
+    for window in screen.get_windows():
+        watch_window(screen, window)
+    for event in (
+        "window-closed", "active-window-changed", "active-workspace-changed", "showing-desktop-changed"
+    ):
+        screen.connect(event, changed)
+    if os.getenv("DBUS_SESSION_BUS_ADDRESS"):
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            for service in ("org.gnome.ScreenSaver", "org.freedesktop.ScreenSaver"):
+                bus.signal_subscribe(
+                    service, service, "ActiveChanged", None, None,
+                    Gio.DBusSignalFlags.NONE, screensaver_changed
+                )
+        except GLib.Error:
+            pass  # A session bus isn't required for X11 playback.
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
     try:
         Gtk.main()

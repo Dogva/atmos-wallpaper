@@ -2,10 +2,11 @@
 // windows, shared WGL context, frame scheduler, local command pipe and tray.
 use crate::{
     context,
-    framing::Framing,
-    gpu::Target,
+    framing::{Framing, Placement},
+    gpu::{Gpu, Target},
     library::*,
     monitor::{self, Identity},
+    pacing::{Schedule, Visibility},
     renderer::Renderer,
     session::Session,
 };
@@ -24,12 +25,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::{
-    Foundation::*,
-    Graphics::{Gdi::*, OpenGL::*},
-    Storage::FileSystem::*,
-    System::Pipes::*,
-};
+use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::Pipes::*};
 pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
@@ -79,12 +75,15 @@ impl Display {
 extern "C" {
     fn displays(out: *mut RawDisplay, n: i32) -> i32;
     fn monitor_edid(path: *const u16, base: *mut u8) -> i32;
-    fn covered(win: HWND, r: &RECT) -> i32;
+    fn desktop_visibility(win: HWND, r: &RECT) -> i32;
     fn prepare_wallpaper(r: &RECT) -> HWND;
     fn reveal_wallpaper(win: HWND, r: &RECT) -> i32;
     fn check_desktop(win: HWND, r: &RECT) -> i32;
     fn detach(win: HWND);
-    fn alive(win: HWND) -> i32;
+    fn watch_desktop();
+    fn wait_for_work(us: i64);
+    fn unwatch_desktop();
+    fn wake_player(flags: i32);
     fn pump() -> i32;
     fn present_scaled(win: HWND, w: i32, h: i32, pixels: *const u8, dest: *const i32) -> i32;
     fn display_suspended() -> i32;
@@ -93,6 +92,7 @@ extern "C" {
     fn tray_stop();
     fn tray_command(paused: i32) -> i32;
     pub fn mark_editor();
+    pub fn editor_idle(idle: i32);
     pub fn focus_editor() -> i32;
     fn drift_link(path: *const u16, icon: *const u16, action: i32) -> i32;
     fn identify_display(r: &RECT, n: i32);
@@ -202,113 +202,118 @@ fn monitors() -> Vec<Display> {
 }
 struct Surface {
     hwnd: HWND,
-    reveal_at: Option<Instant>,
-    dc: HDC,
-    ctx: HGLRC,
-    off: HDC,
-    direct: bool,
     screen: Display,
+    reveal_at: Option<Instant>,
     buf: Vec<u8>,
+    size: (i32, i32),
+    dest: [i32; 4],
+    scaled: Option<(Gpu, Target)>,
     framing: Framing,
 }
 impl Drop for Surface {
     fn drop(&mut self) {
-        unsafe {
-            wglMakeCurrent(self.off, self.ctx);
-            ReleaseDC(self.hwnd, self.dc);
-            // Also destroy a withdrawn window if its parent changed.
-            detach(self.hwnd)
-        }
+        self.detach();
     }
 }
 impl Surface {
-    fn matches(&self, screen: &Display) -> bool {
-        // Adding a screen to the left or above can shift Explorer's origin,
-        // moving a child window even when this monitor's rectangle is unchanged.
-        self.screen.dimensions() == screen.dimensions()
-            && unsafe { check_desktop(self.hwnd, &screen.rect) != 0 }
-    }
     fn new(screen: Display, framing: Framing) -> Result<Self> {
-        unsafe {
-            let off = wglGetCurrentDC();
-            let ctx = wglGetCurrentContext();
-            let hwnd = prepare_wallpaper(&screen.rect);
-            ensure!(!hwnd.is_null(), "Explorer's wallpaper layer is unavailable");
-            let dc = GetDC(hwnd);
-            if dc.is_null() {
-                detach(hwnd);
-                bail!("Wallpaper device context unavailable");
-            }
-            let mut surface = Self {
-                hwnd,
-                reveal_at: Some(Instant::now()),
-                dc,
-                ctx,
-                off,
-                direct: false,
-                screen,
-                buf: vec![],
-                framing,
-            };
-            surface.direct = context::format(dc).is_ok() && wglMakeCurrent(dc, ctx) != 0;
-            ensure!(wglMakeCurrent(off, ctx) != 0, "OpenGL context unavailable");
-            Ok(surface)
+        let hwnd = unsafe { prepare_wallpaper(&screen.rect) };
+        ensure!(
+            !hwnd.is_null(),
+            "Cannot find a safe wallpaper layer behind Explorer"
+        );
+        Ok(Self {
+            hwnd,
+            screen,
+            buf: vec![],
+            size: (0, 0),
+            dest: [0; 4],
+            reveal_at: Some(Instant::now()),
+            scaled: None,
+            framing,
+        })
+    }
+    fn detach(&mut self) {
+        if !self.hwnd.is_null() {
+            unsafe { detach(self.hwnd) };
+            self.hwnd = null_mut();
         }
     }
-    fn show(&mut self, target: Target) -> Result<()> {
+    // Never swap OpenGL buffers on a monitor-sized window. Some drivers
+    // can present it as fullscreen, bypassing the shell's stacking order.
+    // Keep the GL context offscreen and scale before the single BGRA read.
+    fn cache(&mut self, target: Target) -> Result<()> {
+        let (w, h) = self.screen.dimensions();
+        let layout = self.framing.placement((target.w, target.h), (w, h));
+        let [x, y, sw, sh] = layout.source;
+        let [_, _, dw, dh] = layout.destination;
+        // Only downsample on the GPU. In Low impact mode let GDI enlarge
+        // the visible crop, avoiding a full 4K readback per monitor.
+        let (source, x, y, w, h) = if sw > dw || sh > dh {
+            if !self
+                .scaled
+                .as_ref()
+                .is_some_and(|(_, t)| (t.w, t.h) == (dw, dh))
+            {
+                let mut storage = Gpu::default();
+                let scaled = storage.target(dw, dh, false, false)?;
+                self.scaled = Some((storage, scaled));
+            }
+            let scaled = self.scaled.as_ref().unwrap().1;
+            target.blit(
+                scaled.fbo,
+                (dw, dh),
+                &Placement {
+                    source: layout.source,
+                    destination: [0, 0, dw, dh],
+                },
+            );
+            (scaled, 0, 0, dw, dh)
+        } else {
+            self.scaled = None;
+            (target, x, y, sw, sh)
+        };
+        self.size = (w, h);
+        self.dest = layout.destination;
+        self.buf.resize(w as usize * h as usize * 4, 0);
         unsafe {
-            if let Some(ready) = self.reveal_at {
-                if Instant::now() < ready {
-                    return Ok(());
-                }
-                ensure!(
-                    reveal_wallpaper(self.hwnd, &self.screen.rect) != 0,
-                    "Explorer's wallpaper layer changed"
-                );
-                self.reveal_at = None;
-            }
-            ensure!(alive(self.hwnd) != 0, "Wallpaper window lost");
-            let (w, h) = self.screen.dimensions();
-            let layout = self.framing.placement((target.w, target.h), (w, h));
-            if self.direct {
-                if wglMakeCurrent(self.dc, self.ctx) != 0 {
-                    target.present((w, h), &layout);
-                    self.direct = SwapBuffers(self.dc) != 0;
-                } else {
-                    self.direct = false
-                }
-                ensure!(wglMakeCurrent(self.off, self.ctx) != 0, "GPU context lost");
-                if self.direct {
-                    return Ok(());
-                }
-            }
-            // Driver fallback for Explorer surfaces that reject accelerated pixel formats.
-            let [x, y, sw, sh] = layout.source;
-            // Read only the visible pixels into one reusable buffer. GDI
-            // scales and letterboxes them, without allocating a 4K CPU image.
-            self.buf.resize((sw * sh * 4) as usize, 0);
-            gl::BindFramebuffer(gl::READ_FRAMEBUFFER, target.fbo);
+            gl::BindFramebuffer(gl::READ_FRAMEBUFFER, source.fbo);
             gl::ReadPixels(
                 x,
                 y,
-                sw,
-                sh,
+                w,
+                h,
                 gl::BGRA,
                 gl::UNSIGNED_BYTE,
                 self.buf.as_mut_ptr().cast(),
             );
-            ensure!(
-                present_scaled(
-                    self.hwnd,
-                    sw,
-                    sh,
-                    self.buf.as_ptr(),
-                    layout.destination.as_ptr()
-                ) != 0,
-                "Explorer surface lost"
-            );
-            Ok(())
         }
+        Ok(())
+    }
+    fn present(&mut self) -> Result<()> {
+        if let Some(ready) = self.reveal_at {
+            if Instant::now() < ready {
+                return Ok(());
+            }
+            ensure!(
+                unsafe { reveal_wallpaper(self.hwnd, &self.screen.rect) } != 0,
+                "Explorer's wallpaper layer changed"
+            );
+            self.reveal_at = None;
+        }
+        let (w, h) = self.size;
+        ensure!(
+            unsafe { present_scaled(self.hwnd, w, h, self.buf.as_ptr(), self.dest.as_ptr()) } != 0,
+            "Explorer surface lost"
+        );
+        Ok(())
+    }
+    fn show(&mut self, target: Target) -> Result<()> {
+        self.cache(target)?;
+        if !self.hwnd.is_null() {
+            self.present()?;
+        }
+        Ok(())
     }
 }
 struct Output {
@@ -316,11 +321,11 @@ struct Output {
     s: V,
     renderer: Renderer,
     frame: Target,
+    rendered_frames: u64,
     surface: Surface,
     paused: bool,
-    hidden: bool,
-    time: f64,
-    due: Instant,
+    visibility: Visibility,
+    schedule: Schedule,
     again: Option<Instant>,
     mounted: bool,
 }
@@ -329,38 +334,84 @@ impl Output {
         let s = read(key)?;
         let framing = d.framing(prefs);
         let mut surface = Surface::new(d, framing)?;
-        // Keep restored children hidden while the shell settles on startup,
-        // after an upgrade or when Explorer rebuilds the desktop.
-        if restoring {
-            surface.reveal_at = Some(Instant::now() + Duration::from_millis(500));
-        }
         let mut renderer =
             Renderer::for_display(&s, framing, d.dimensions(), on(prefs, "low_impact"))?;
         let frame = renderer.frame(&s, 0.)?;
-        if !restoring {
-            surface.show(frame)?;
+        if restoring {
+            surface.reveal_at = Some(Instant::now() + Duration::from_millis(500));
         }
+        surface.show(frame)?;
+        let now = Instant::now();
+        let ready = surface.reveal_at.unwrap_or(now);
         Ok(Self {
             key: key.into(),
+            schedule: Schedule::new(
+                &s,
+                now,
+                0.,
+                if restoring {
+                    0
+                } else {
+                    frame_limit(prefs, false)
+                },
+            ),
             s,
             renderer,
             frame,
+            rendered_frames: 1,
             surface,
             paused: false,
-            hidden: false,
-            time: 0.,
-            due: Instant::now(),
-            again: Some(Instant::now() + Duration::from_millis(180)),
+            visibility: Visibility::Clear,
+            again: Some(ready + Duration::from_millis(180)),
             mounted: false,
         })
+    }
+    // Shell windows can be replaced without any change to the monitors.
+    // Keep the cached pixels, renderer, elapsed time and manual pause state.
+    fn verify_host(&mut self, now: Instant) {
+        if !self.surface.hwnd.is_null()
+            && unsafe { check_desktop(self.surface.hwnd, &self.surface.screen.rect) == 0 }
+        {
+            self.surface.detach();
+            self.again = Some(now);
+        }
+    }
+    fn remount_if_needed(&mut self, now: Instant) -> bool {
+        if !self.surface.hwnd.is_null() || self.again.is_some_and(|due| now < due) {
+            return false;
+        }
+        self.surface.hwnd = unsafe { prepare_wallpaper(&self.surface.screen.rect) };
+        if self.surface.hwnd.is_null() {
+            self.again = Some(Instant::now() + Duration::from_secs(2));
+            return false;
+        }
+        // As on the first mount, refresh after Explorer's own initial paint.
+        self.mounted = false;
+        let ready = Instant::now() + Duration::from_millis(500);
+        self.surface.reveal_at = Some(ready);
+        self.again = Some(ready + Duration::from_millis(180));
+        true
     }
     fn state(&self) -> &str {
         if self.paused {
             "paused"
-        } else if self.hidden {
+        } else if self.visibility == Visibility::Hidden {
             "hidden"
         } else {
             "playing"
+        }
+    }
+    fn visibility(&self, asleep: bool, auto_pause: bool) -> Visibility {
+        if asleep || self.surface.hwnd.is_null() {
+            return Visibility::Hidden;
+        }
+        if !auto_pause {
+            return Visibility::Clear;
+        }
+        match unsafe { desktop_visibility(self.surface.hwnd, &self.surface.screen.rect) } {
+            2 => Visibility::Hidden,
+            1 => Visibility::Partial,
+            _ => Visibility::Clear,
         }
     }
 }
@@ -380,10 +431,17 @@ impl Player {
                 return false;
             };
             let surface = &mut output.surface;
-            if !surface.matches(screen) {
+            if surface.screen.dimensions() != screen.dimensions() {
                 return false;
             }
+            // A monitor can move without changing size. Revalidate the
+            // child against its new coordinates before the next frame.
+            let moved = surface.screen.rect.left != screen.rect.left
+                || surface.screen.rect.top != screen.rect.top;
             surface.screen = *screen;
+            if moved {
+                output.verify_host(Instant::now());
+            }
             true
         });
         for screen in &self.screens {
@@ -418,11 +476,23 @@ impl Player {
             if let Some(o) = self.outputs.get(&d.output_key()) {
                 r["id"] = json!(o.key);
                 r["state"] = json!(o.state());
-                r["presentation"] = json!(if o.surface.direct { "gpu" } else { "gdi" });
+                r["presentation"] = json!(if o.surface.hwnd.is_null() {
+                    "detached"
+                } else {
+                    "gdi"
+                });
+                r["target_fps"] = json!(o.visibility.rate(
+                    self.fps(),
+                    o.paused || !o.schedule.moving || o.surface.reveal_at.is_some()
+                ));
+                r["rendered_frames"] = json!(o.rendered_frames);
                 r["render_width"] = json!(o.frame.w);
                 r["render_height"] = json!(o.frame.h);
                 ids.push(&o.key);
-                if state == "stopped" || o.state() == "playing" || (o.hidden && state == "paused") {
+                if state == "stopped"
+                    || o.state() == "playing"
+                    || (o.visibility == Visibility::Hidden && state == "paused")
+                {
                     state = o.state()
                 }
             }
@@ -494,6 +564,7 @@ impl Player {
             }
             "refresh" => {
                 let s = read(key)?;
+                let fps = self.fps();
                 for o in self.outputs.values_mut().filter(|o| o.key == key) {
                     if world(&s).map(|l| &l["model"]) != world(&o.s).map(|l| &l["model"])
                         || s["aspect"] != o.s["aspect"]
@@ -506,10 +577,16 @@ impl Player {
                             on(&self.prefs, "low_impact"),
                         )?;
                     }
-                    o.frame = o.renderer.frame(&s, o.time)?;
+                    o.frame = o.renderer.frame(&s, o.schedule.time)?;
                     o.surface.show(o.frame)?;
+                    o.rendered_frames += 1;
                     o.s = s.clone();
-                    o.due = Instant::now();
+                    o.schedule = Schedule::new(
+                        &o.s,
+                        Instant::now(),
+                        o.schedule.time,
+                        o.visibility.rate(fps, o.paused),
+                    );
                 }
             }
             "stop" => {
@@ -533,7 +610,6 @@ impl Player {
                     }
                     if let Some(o) = self.outputs.get_mut(&k) {
                         o.paused = paused;
-                        o.due = Instant::now()
                     }
                 }
             }
@@ -557,13 +633,13 @@ impl Player {
                                 screen.dimensions(),
                                 low_impact,
                             )?;
-                            o.frame = renderer.frame(&o.s, o.time)?;
+                            o.frame = renderer.frame(&o.s, o.schedule.time)?;
+                            o.rendered_frames += 1;
                             o.renderer = renderer;
                         }
                         o.surface.framing = framing;
                         o.surface.show(o.frame)?;
                     }
-                    o.due = Instant::now()
                 }
             }
             "status" => {}
@@ -622,6 +698,7 @@ fn listen(tx: mpsc::Sender<Request>) -> Result<()> {
             if let Ok(q) = serde_json::from_str(&line) {
                 let (a, b) = mpsc::channel();
                 tx.send((q, a))?;
+                unsafe { wake_player(0) };
                 reply = b.recv()?;
             }
         }
@@ -699,8 +776,7 @@ pub fn control_selected(action: &str, id: &str, selected: Option<&str>) -> Resul
 }
 pub fn serve() -> Result<()> {
     context::init()?;
-    // A first targeted apply after quitting must preserve every other screen,
-    // including attached ones and any exceptions to an all-monitors default.
+    unsafe { watch_desktop() };
     let mut player = Player {
         session: Session::load(),
         prefs: settings(),
@@ -712,32 +788,41 @@ pub fn serve() -> Result<()> {
         if let Err(e) = listen(tx) {
             eprintln!("{e}")
         }
+        unsafe { wake_player(0) };
     });
     let exe = wide(std::env::current_exe()?);
-    thread::spawn(move || unsafe { tray_main(exe.as_ptr()) });
-    let mut last = Instant::now();
-    let mut check = last;
-    let mut cover = last;
-    let mut guard = last;
+    let tray = thread::spawn(move || unsafe { tray_main(exe.as_ptr()) });
+    let mut check = Instant::now();
+    let mut cover = Instant::now();
+    let mut asleep = false;
     loop {
         let event = unsafe { pump() };
         let now = Instant::now();
-        let dt = now.duration_since(last).as_secs_f64().min(0.25);
-        last = now;
-        let suspended = unsafe { display_suspended() != 0 };
-        if !suspended && (now >= check || event == 2) {
+        let sleeping = unsafe { display_suspended() != 0 };
+        if now >= check || event & 6 != 0 {
             player.battery = unsafe { on_battery() != 0 };
+        }
+        // Withdraw unsafe surfaces before a slow display scan or a new
+        // scene load, even when playback is paused or the screen is off.
+        let sync = !sleeping && (now >= check || event & 2 != 0 || asleep);
+        if sync || event & (2 | 4 | 8) != 0 || asleep != sleeping {
+            for o in player.outputs.values_mut() {
+                o.verify_host(now);
+            }
+            cover = now;
+        }
+        if sync {
             player.sync();
-            check = now + Duration::from_secs(2)
+            // WM_DISPLAYCHANGE and Explorer restarts trigger an immediate
+            // refresh. Keep a slow fallback for missed hotplug events, and
+            // retry quickly if a connected screen has no Explorer host yet.
+            let retry = player.screens.iter().any(|d| {
+                let key = d.output_key();
+                !player.outputs.contains_key(&key) && player.session.assignment(&key).is_some()
+            });
+            check = now + Duration::from_secs(if retry { 2 } else { 30 });
         }
-        // Safety is independent of playback, manual pause and auto-pause.
-        // Dropping an unsafe surface keeps its assignment for the next sync.
-        if now >= guard || event == 2 {
-            player
-                .outputs
-                .retain(|_, o| o.surface.matches(&o.surface.screen));
-            guard = now + Duration::from_millis(250);
-        }
+        asleep = sleeping;
         let paused = player.outputs.values().all(|o| o.paused);
         match unsafe { tray_command(paused as _) } {
             2 => {
@@ -745,81 +830,15 @@ pub fn serve() -> Result<()> {
             }
             3 => {
                 player.command(&json!(["resume"]))?;
+                cover = now;
             }
             4 => break,
             _ => {}
         }
-        let fps = player.fps();
-        let render_start = Instant::now();
-        let mut wake = guard;
-        let mut rendered = false;
-        for o in player.outputs.values_mut() {
-            let was_hidden = o.hidden;
-            if suspended || now >= cover {
-                o.hidden = suspended
-                    || (on(&player.prefs, "auto_pause")
-                        && unsafe { covered(o.surface.hwnd, &o.surface.screen.rect) != 0 });
-            }
-            if o.hidden {
-                continue;
-            }
-            if let Some(ready) = o.surface.reveal_at {
-                if ready > now {
-                    wake = wake.min(ready);
-                    continue;
-                }
-            }
-            let mut repaint = o.surface.reveal_at.is_some()
-                || was_hidden
-                || event != 0
-                || o.again.is_some_and(|t| t <= now);
-            if o.again.is_some_and(|t| t <= now) {
-                o.again = if o.mounted {
-                    None
-                } else {
-                    Some(now + Duration::from_secs(2))
-                };
-                o.mounted = true;
-            }
-            if !o.paused {
-                if !was_hidden {
-                    o.time += dt;
-                }
-                if now >= o.due {
-                    o.frame = o.renderer.frame(&o.s, o.time)?;
-                    rendered = true;
-                    repaint = true;
-                    o.due = if moving(&o.s) {
-                        now + Duration::from_secs_f64(1. / fps as f64)
-                    } else if clock_visible(&o.s) {
-                        Instant::now() + until_next_minute()
-                    } else {
-                        now + Duration::from_secs(86400)
-                    };
-                }
-                wake = wake.min(o.due);
-            }
-            if repaint {
-                if let Err(e) = o.surface.show(o.frame) {
-                    eprintln!("{e}");
-                    check = now
-                }
-            }
-        }
-        if now >= cover {
-            cover = now + Duration::from_millis(500)
-        }
-        // Never run flat out trying to catch up on a slow GPU or driver.
-        // Budget across all outputs, keeping commands able to wake the player.
-        if rendered && on(&player.prefs, "low_impact") {
-            let finished = Instant::now();
-            let rest = (finished - render_start).min(Duration::from_millis(200));
-            wake = wake.max(finished + rest);
-        }
-        match rx.recv_timeout(wake.saturating_duration_since(Instant::now())) {
+        match rx.try_recv() {
             Ok((q, reply)) => {
                 if q[0] == "quit_for_update" {
-                    // Like Quit in the tray, leave saved monitor assignments intact.
+                    // Leave saved monitor assignments intact for the new player.
                     let _ = reply.send(player.status());
                     break;
                 }
@@ -831,12 +850,106 @@ pub fn serve() -> Result<()> {
                     thread::sleep(Duration::from_millis(100));
                     break;
                 }
+                if q[0] != "status" {
+                    cover = now;
+                }
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::TryRecvError::Disconnected) => break,
             _ => {}
         }
+        let fps = player.fps();
+        let auto = on(&player.prefs, "auto_pause");
+        let now = Instant::now();
+        let mut wake = if asleep {
+            now + Duration::from_secs(1)
+        } else {
+            check
+        };
+        let mut rendered = false;
+        let mut watch_coverage = false;
+        for o in player.outputs.values_mut() {
+            let remounted = !asleep && o.remount_if_needed(now);
+            if o.surface.hwnd.is_null() {
+                o.visibility = Visibility::Hidden;
+                o.schedule.update(now, 0);
+                if let Some(retry) = o.again {
+                    if !asleep {
+                        wake = wake.min(retry);
+                    }
+                }
+                continue;
+            }
+            let mut repaint = remounted || event & 3 != 0;
+            if remounted || now >= cover {
+                let previous = o.visibility;
+                o.visibility = o.visibility(asleep, auto);
+                repaint |= previous == Visibility::Hidden && o.visibility != Visibility::Hidden;
+            }
+            if let Some(ready) = o.surface.reveal_at {
+                if now < ready {
+                    wake = wake.min(ready);
+                    o.schedule.update(now, 0);
+                    continue;
+                }
+                repaint = true;
+            }
+            watch_coverage |= auto
+                && !asleep
+                && !o.paused
+                && (o.schedule.moving
+                    || (o.schedule.due.is_some() && o.visibility == Visibility::Hidden));
+            // Re-present the cached frame as Explorer settles after a mount.
+            if o.again.is_some_and(|t| t <= now) {
+                repaint = true;
+                o.again = (!o.mounted).then_some(now + Duration::from_secs(2));
+                o.mounted = true;
+            }
+            if let Some(again) = o.again {
+                wake = wake.min(again);
+            }
+            let rate = o.visibility.rate(fps, o.paused);
+            if o.schedule.update(now, rate) {
+                o.frame = o.renderer.frame(&o.s, o.schedule.time)?;
+                o.surface.cache(o.frame)?;
+                o.rendered_frames += 1;
+                rendered = true;
+                repaint = true;
+            }
+            if rate > 0 {
+                if let Some(due) = o.schedule.due {
+                    wake = wake.min(due);
+                }
+            }
+            if repaint && o.visibility != Visibility::Hidden {
+                if let Err(e) = o.surface.present() {
+                    eprintln!("{e}");
+                    o.surface.detach();
+                    o.again = Some(now + Duration::from_secs(2));
+                    wake = now;
+                }
+            }
+        }
+        if now >= cover {
+            // Foreground changes wake the player via WinEvent. This slower
+            // check catches resize and maximize without a change of focus.
+            cover = now + Duration::from_millis(500);
+        }
+        if watch_coverage {
+            wake = wake.min(cover);
+        }
+        // Keep the existing Low impact rest budget across all displays.
+        if rendered && on(&player.prefs, "low_impact") {
+            let finished = Instant::now();
+            let rest = (finished - now).min(Duration::from_millis(200));
+            wake = wake.max(finished + rest);
+        }
+        let delay = wake.saturating_duration_since(Instant::now());
+        unsafe { wait_for_work(delay.as_micros() as i64) };
     }
-    unsafe { tray_stop() }
-    thread::sleep(Duration::from_millis(230));
+    unsafe {
+        tray_stop();
+        unwatch_desktop();
+    }
+    let _ = tray.join();
     Ok(())
 }

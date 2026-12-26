@@ -45,12 +45,13 @@ pub fn landscape_effects(layer: &V) -> &'static [&'static str] {
     }
 }
 pub fn on(l: &V, k: &str) -> bool {
-    l[k].as_bool()
-        .unwrap_or_else(|| l["type"] == "landscape" || !matches!(k, "rain" | "fireflies" | "drift"))
+    l[k].as_bool().unwrap_or_else(|| {
+        l["type"] == "landscape" || !matches!(k, "rain" | "fireflies" | "drift" | "low_impact")
+    })
 }
 #[cfg(any(windows, test))]
 pub fn frame_limit(prefs: &V, battery: bool) -> u64 {
-    let requested = prefs["fps"].as_u64().unwrap_or(24).clamp(1, 60);
+    let requested = prefs["fps"].as_u64().unwrap_or(60).clamp(1, 60);
     if on(prefs, "low_impact") {
         requested.min(if battery { 10 } else { 15 })
     } else {
@@ -66,18 +67,28 @@ pub fn layers(s: &V) -> &[V] {
 pub fn world(s: &V) -> Option<&V> {
     layers(s).iter().find(|l| l["type"] == "world")
 }
+// Match the compositor. Animation underneath an opaque world cannot affect
+// any pixel, even when an overlay cuts back to the original background.
+fn exposed_layers(s: &V) -> &[V] {
+    let stack = layers(s);
+    let start = stack
+        .iter()
+        .position(|l| l["type"] == "world" && on(l, "visible") && n(l, "opacity", 1.) >= 1.)
+        .unwrap_or(0);
+    &stack[start..]
+}
 pub fn clock_visible(s: &V) -> bool {
-    layers(s)
+    exposed_layers(s)
         .iter()
         .any(|l| l["type"] == "clock" && on(l, "visible") && n(l, "opacity", 1.) > 0.)
 }
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub fn until_next_minute() -> std::time::Duration {
     let ms = chrono::Utc::now().timestamp_millis().rem_euclid(60000);
     std::time::Duration::from_millis((60001 - ms) as u64)
 }
 pub fn moving(s: &V) -> bool {
-    layers(s).iter().any(|l| {
+    exposed_layers(s).iter().any(|l| {
         on(l, "visible")
             && n(l, "opacity", 1.) > 0.
             && n(l, "speed", 1.) > 0.

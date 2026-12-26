@@ -14,7 +14,7 @@ pub struct Gpu {
     buffers: Vec<u32>,
     arrays: Vec<u32>,
     targets: Vec<u32>,
-    programs: HashMap<(&'static str, &'static str), Shader>,
+    programs: HashMap<(*const str, *const str), Shader>,
     pub empty: u32,
 }
 impl Drop for Gpu {
@@ -69,13 +69,14 @@ impl Target {
         }
         pixels
     }
-    #[cfg(windows)]
-    pub fn present(self, screen: (i32, i32), layout: &crate::framing::Placement) {
+    #[cfg(any(windows, test))]
+    pub fn blit(self, dest: u32, screen: (i32, i32), layout: &crate::framing::Placement) {
         let [x, y, sw, sh] = layout.source;
         let [dx, dy, dw, dh] = layout.destination;
+        // Offscreen textures and top-down desktop bitmaps share row order.
         unsafe {
             BindFramebuffer(READ_FRAMEBUFFER, self.fbo);
-            BindFramebuffer(DRAW_FRAMEBUFFER, 0);
+            BindFramebuffer(DRAW_FRAMEBUFFER, dest);
             Disable(SCISSOR_TEST);
             if (dw, dh) != screen {
                 ClearColor(0., 0., 0., 1.);
@@ -83,13 +84,13 @@ impl Target {
             }
             BlitFramebuffer(
                 x,
-                y + sh,
-                x + sw,
                 y,
+                x + sw,
+                y + sh,
                 dx,
-                screen.1 - dy - dh,
+                dy,
                 dx + dw,
-                screen.1 - dy,
+                dy + dh,
                 COLOR_BUFFER_BIT,
                 LINEAR,
             );
@@ -196,11 +197,13 @@ impl Gpu {
         Ok(Target { tex, fbo, w, h })
     }
     pub fn program(&mut self, vert: &'static str, frag: &'static str) -> Result<&Shader> {
-        let key = (vert, frag);
-        if let std::collections::hash_map::Entry::Vacant(e) = self.programs.entry(key) {
-            e.insert(Shader::build(vert, frag)?);
-        }
-        let p = &self.programs[&key];
+        use std::collections::hash_map::Entry;
+        // Shader sources are static. Index by address and length instead of
+        // hashing several kilobytes of GLSL on every draw.
+        let p = match self.programs.entry((vert, frag)) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => e.insert(Shader::build(vert, frag)?),
+        };
         unsafe { UseProgram(p.id) }
         Ok(p)
     }

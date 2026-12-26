@@ -1,4 +1,4 @@
-Atmos • Rust preview 0.4.12 • Windows x64
+Atmos • Rust preview 0.4.13 • Windows x64
 
 Quit the old Atmos from its tray icon first. If you installed the MSI, open
 Atmos from the Start menu. For the portable ZIP, extract the entire archive
@@ -10,9 +10,11 @@ Drop an original GLB, image or scene JSON onto the app. Choose a display in
 the top bar and click Apply wallpaper. Closing the window leaves only the
 player running. Use its tray menu to reopen, pause, resume or quit.
 Settings includes a desktop shortcut, frame rate, auto-pause and MCP setup.
-Low impact is on by default. Animated wallpapers use a 1080p pixel budget
-and run at up to 15 FPS, or 10 FPS on battery. Turn it off under Settings
-→ Playback to restore the normal resolution and your saved frame limit.
+Playback targets 60 FPS by default. To use 60 FPS after upgrading, turn
+off Low impact and select 60 under Settings → Playback. Low impact caps
+animated wallpapers at 1080p and 15 FPS, or 10 FPS on battery.
+With power saving enabled, partly covered displays run at up to 10 FPS.
+Fully covered displays pause. Previews pause when you switch apps.
 Auto-pause works separately on each display. Locking Windows or turning
 off the display suspends playback. PNG exports keep their usual resolution.
 When restoring wallpapers, Atmos waits briefly for Explorer. If it cannot

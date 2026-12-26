@@ -11,7 +11,7 @@ from pathlib import Path
 
 from jsonschema import Draft7Validator
 
-from . import gltf
+from . import gltf, playback
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -250,10 +250,23 @@ def expanded(layer):
     return {**{k: spec.get("default") for k, spec in FIELDS[layer["type"]].items()}, **layer}
 
 
+def first_exposed_layer(scene):
+    """Fully opaque RGB layers hide all earlier content, even when scaled."""
+    for index in reversed(range(len(scene["layers"]))):
+        layer = scene["layers"][index]
+        if (
+            layer["type"] in ("world", "landscape")
+            and layer.get("visible", True)
+            and layer.get("opacity", 1) == 1
+        ):
+            return index
+    return 0
+
+
 def motion(scene):
     """The minimum update frequency needed by the visible layers."""
     rate = "still"
-    for layer in scene["layers"]:
+    for layer in scene["layers"][first_exposed_layer(scene):]:
         if not layer.get("visible", True) or layer.get("opacity") == 0:
             continue
         if layer["type"] == "landscape" and not any(
@@ -413,17 +426,21 @@ def add_prepared(scene):
     return save(scene)
 
 
-def frame_limit(prefs, battery=False):
-    fps = max(1, min(60, int(prefs.get("fps", 24))))
-    return min(fps, 10 if battery else 15) if prefs.get("low_impact", True) else fps
+def frame_limit(prefs, battery=False, *, visibility=playback.CLEAR, asleep=False):
+    if asleep or (prefs.get("auto_pause", True) and visibility == playback.COVERED):
+        return 0
+    fps = max(1, min(playback.DEFAULT_FPS, int(prefs.get("fps", playback.DEFAULT_FPS))))
+    if prefs.get("auto_pause", True) and visibility == playback.PARTIAL:
+        fps = min(fps, playback.BACKGROUND_FPS)
+    return min(fps, 10 if battery else 15) if prefs.get("low_impact", False) else fps
 
 
 def settings():
     path = HOME / "settings.json"
     defaults = {
-        "fps": 24,
+        "fps": playback.DEFAULT_FPS,
         "auto_pause": True,
-        "low_impact": True,
+        "low_impact": False,
         "favorites": [],
         "selected": next(iter(STARTERS)),
     }

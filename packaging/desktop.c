@@ -11,12 +11,18 @@
 #define API __declspec(dllexport)
 #include <stdlib.h>
 
+/* pump flags: repaint, display change, foreground change, desktop order. */
 static int invalid;
+static volatile LONG player_thread;
+static HWINEVENTHOOK foreground_hook, desktop_hook, reorder_hook;
+static HANDLE frame_timer;
+static ULONGLONG next_check;
 static const WCHAR classname[] = L"AtmosLiveWallpaper";
 
 typedef struct Host {
     HWND shell, parent, icons;
     DWORD pid;
+    const RECT *area;
 } Host;
 
 static BOOL is_class(HWND window, LPCWSTR expected) {
@@ -34,29 +40,40 @@ static BOOL icon_host(HWND top, const Host *host) {
     return (top == host->shell || is_class(top, L"WorkerW")) && window_pid(top) == host->pid;
 }
 
+static BOOL contains_screen(HWND window, const RECT *area) {
+    RECT client;
+    POINT corner = {0, 0};
+    if (!GetClientRect(window, &client) || !ClientToScreen(window, &corner)) return FALSE;
+    OffsetRect(&client, corner.x, corner.y);
+    return client.left <= area->left && client.top <= area->top &&
+           client.right >= area->right && client.bottom >= area->bottom;
+}
+
+/* EnumWindows visits top-level windows front to back. A traditional
+   WorkerW is only eligible after we have seen Explorer's icon view. */
 static BOOL CALLBACK find_host(HWND top, LPARAM data) {
     Host *found = (Host *)data;
-    if (!icon_host(top, found)) return TRUE;
+    if (!icon_host(top, found) || !IsWindowVisible(top) ||
+        (GetWindowLongPtrW(top, GWL_EXSTYLE) & WS_EX_TOPMOST)) return TRUE;
     HWND view = FindWindowExW(top, NULL, L"SHELLDLL_DefView", NULL);
-    if (!view || window_pid(view) != found->pid) return TRUE;
-    /* Raised Windows desktops keep a wallpaper child beneath the icon view. */
-    if (top == found->shell &&
-        window_pid(FindWindowExW(top, NULL, L"WorkerW", NULL)) == found->pid) {
-        found->parent = top;
+    if (view) {
+        if (window_pid(view) != found->pid) return TRUE;
         found->icons = view;
-        return FALSE;
-    }
-    /* Traditional Explorer uses a separate, lower top-level WorkerW. */
-    HWND next = top;
-    while ((next = FindWindowExW(NULL, next, L"WorkerW", NULL))) {
-        if (window_pid(next) == found->pid && IsWindowVisible(next) &&
-            !FindWindowExW(next, NULL, L"SHELLDLL_DefView", NULL)) {
-            found->parent = next;
-            found->icons = view;
+        if (top == found->shell && contains_screen(top, found->area) &&
+            window_pid(FindWindowExW(top, NULL, L"WorkerW", NULL)) == found->pid) {
+            found->parent = top;
             return FALSE;
         }
+    } else if (found->icons && top != found->shell && contains_screen(top, found->area)) {
+        found->parent = top;
+        return FALSE;
     }
     return TRUE;
+}
+
+static void locate(Host *host) {
+    host->parent = host->icons = NULL;
+    EnumWindows(find_host, (LPARAM)host);
 }
 
 /* Explorer can rebuild or raise its desktop while we are starting. A child
@@ -68,7 +85,7 @@ static BOOL safe_host(const Host *host, const RECT *rect) {
         window_pid(host->shell) != host->pid || window_pid(parent) != host->pid ||
         window_pid(host->icons) != host->pid || !is_class(host->icons, L"SHELLDLL_DefView") ||
         !icon_host(top, host) || GetAncestor(parent, GA_ROOT) != parent ||
-        !IsWindowVisible(parent) || IsIconic(parent) ||
+        !IsWindowVisible(parent) || IsIconic(parent) || !contains_screen(parent, rect) ||
         (GetWindowLongPtrW(parent, GWL_EXSTYLE) & WS_EX_TOPMOST)) return FALSE;
     if (parent == host->shell) {
         if (top != parent ||
@@ -111,10 +128,15 @@ static LRESULT CALLBACK handler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PAINTSTRUCT paint;
             BeginPaint(hwnd, &paint);
             EndPaint(hwnd, &paint);
-            if (!invalid) invalid = 1;
+            invalid |= 1;
             return 0;
         }
-        case WM_DISPLAYCHANGE: invalid = 2; return 0;
+        case WM_STYLECHANGED:
+        case WM_WINDOWPOSCHANGED:
+        case WM_NCDESTROY:
+            invalid |= 8;
+            break;
+        case WM_DISPLAYCHANGE: invalid |= 2; return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -171,11 +193,20 @@ API int displays(Display *items, int limit) {
 }
 
 static BOOL ours(HWND surface) {
-    return window_pid(surface) == GetCurrentProcessId() && is_class(surface, classname);
+    return surface && GetWindowThreadProcessId(surface, NULL) == GetCurrentThreadId() &&
+           is_class(surface, classname);
 }
 
 API void detach(HWND surface) {
     if (ours(surface)) DestroyWindow(surface);
+}
+
+/* Once the relationship breaks, retire this window for good. Hiding it first
+ * is important even for a paused scene or when Explorer isn't ready yet. */
+static int retire(HWND surface) {
+    SetWindowLongPtrW(surface, GWLP_USERDATA, 0);
+    ShowWindow(surface, SW_HIDE);
+    return 0;
 }
 
 /* GWLP_USERDATA holds the original parent, the extra slot holds the icon view.
@@ -189,43 +220,49 @@ API int alive(HWND surface) {
     if (parent && GetParent(surface) == parent &&
         (style & (WS_CHILD | WS_DISABLED | WS_POPUP)) == (WS_CHILD | WS_DISABLED) &&
         (ex & (required | WS_EX_TOPMOST)) == required) return 1;
-    ShowWindow(surface, SW_HIDE);
-    return 0;
+    return retire(surface);
 }
 
 API int check_desktop(HWND surface, const RECT *rect) {
     if (!alive(surface)) return 0;
     HWND shell = GetShellWindow();
-    Host host = {shell, GetParent(surface), (HWND)GetWindowLongPtrW(surface, 0), window_pid(shell)};
+    Host host = {shell, GetParent(surface), (HWND)GetWindowLongPtrW(surface, 0), window_pid(shell), rect};
     RECT actual;
     if (GetWindowRect(surface, &actual) && EqualRect(&actual, rect) && safe_host(&host, rect)) {
         if (host.parent != shell) return 1;
-        /* Several monitors may have adjacent wallpaper children. All must
-           remain below the icon view. */
-        HWND above = surface;
-        for (unsigned i = 0; i < 128 && (above = GetWindow(above, GW_HWNDPREV)); ++i)
-            if (above == host.icons) return 1;
+        /* Raised desktops must keep all our children strictly between
+           the icon view and the wallpaper worker, even after a reorder. */
+        HWND worker = FindWindowExW(shell, NULL, L"WorkerW", NULL);
+        BOOL icons = FALSE, wallpaper = FALSE;
+        HWND child = GetWindow(shell, GW_CHILD);
+        for (int i = 0; child && i < 1024; ++i, child = GetWindow(child, GW_HWNDNEXT)) {
+            if (child == host.icons) icons = TRUE;
+            if (child == surface) wallpaper = icons;
+            if (child == worker) {
+                if (wallpaper) return 1;
+                break;
+            }
+        }
     }
-    ShowWindow(surface, SW_HIDE);
-    return 0;
+    return retire(surface);
 }
 
 API HWND prepare_wallpaper(const RECT *rect) {
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HWND program = GetShellWindow();
-    Host host = {program, NULL, NULL, window_pid(program)};
+    Host host = {program, NULL, NULL, window_pid(program), rect};
     if (!host.pid || !is_class(program, L"Progman")) return NULL;
-    EnumWindows(find_host, (LPARAM)&host);
+    locate(&host);
     if (!host.parent) {
         /* Ask Explorer for its wallpaper surface, then inspect the resulting
          * window hierarchy instead of guessing the OS version. */
         SendMessageTimeoutW(program, 0x052C, 0xD, 0, SMTO_ABORTIFHUNG, 1000, NULL);
         SendMessageTimeoutW(program, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, NULL);
-        EnumWindows(find_host, (LPARAM)&host);
+        locate(&host);
     }
     if (!host.parent) {
         SendMessageTimeoutW(program, 0x052C, 0, 0, SMTO_ABORTIFHUNG, 1000, NULL);
-        EnumWindows(find_host, (LPARAM)&host);
+        locate(&host);
     }
     if (!host.parent || !safe_host(&host, rect)) return NULL;
     WNDCLASSW wc = {0};
@@ -258,7 +295,7 @@ API int reveal_wallpaper(HWND surface, const RECT *rect) {
                  SWP_NOZORDER | SWP_SHOWWINDOW;
     if (!check_desktop(surface, rect) || !SetWindowPos(surface, NULL, 0, 0, 0, 0, flags) ||
         !check_desktop(surface, rect)) return 0;
-    if (!invalid) invalid = 1;
+    invalid |= 1;
     return 1;
 }
 
@@ -272,11 +309,82 @@ API HWND attach(const RECT *rect) {
     return surface;
 }
 
+/* The player sleeps on its message queue, including while paused.
+ * The tray and pipe threads only post notifications, never render. */
+static void CALLBACK desktop_changed(HWINEVENTHOOK hook, DWORD event, HWND hwnd,
+                                     LONG object, LONG child, DWORD thread, DWORD time) {
+    if (event == EVENT_SYSTEM_FOREGROUND) invalid |= 4;
+    if (event == EVENT_SYSTEM_DESKTOPSWITCH) invalid |= 2;
+    if (event == EVENT_OBJECT_REORDER && (object == OBJID_WINDOW || object == OBJID_CLIENT) &&
+        (!hwnd || hwnd == GetDesktopWindow() || is_class(hwnd, L"Progman") ||
+         is_class(hwnd, L"WorkerW") || is_class(hwnd, L"Shell_TrayWnd") ||
+         is_class(hwnd, L"Shell_SecondaryTrayWnd")))
+        invalid |= 8;
+}
+
+API void watch_desktop(void) {
+    MSG msg;
+    PeekMessageW(&msg, NULL, 0, 0, PM_NOREMOVE);
+    InterlockedExchange(&player_thread, GetCurrentThreadId());
+    frame_timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                         TIMER_MODIFY_STATE | SYNCHRONIZE);
+    foreground_hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+        NULL, desktop_changed, 0, 0, WINEVENT_OUTOFCONTEXT);
+    desktop_hook = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH,
+        NULL, desktop_changed, 0, 0, WINEVENT_OUTOFCONTEXT);
+    reorder_hook = SetWinEventHook(EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER,
+        NULL, desktop_changed, 0, 0, WINEVENT_OUTOFCONTEXT);
+}
+
+API void unwatch_desktop(void) {
+    InterlockedExchange(&player_thread, 0);
+    if (foreground_hook) UnhookWinEvent(foreground_hook);
+    if (desktop_hook) UnhookWinEvent(desktop_hook);
+    if (reorder_hook) UnhookWinEvent(reorder_hook);
+    if (frame_timer) CloseHandle(frame_timer);
+}
+
+/* An ordinary command only needs to interrupt the wait. Avoid walking
+   every desktop window just to answer a status request. */
+API void wake_player(int flags) {
+    DWORD id = InterlockedCompareExchange(&player_thread, 0, 0);
+    if (id) PostThreadMessageW(id, WM_APP + 1, flags, 0);
+}
+
+/* Use a one-shot timer for short frame deadlines without changing the system
+ * timer resolution. Idle, paused and slow scenes use an ordinary message wait.
+ * The message queue interrupts either wait on IPC, tray and desktop events. */
+API void wait_for_work(long long us) {
+    if (us <= 0) return;
+    /* Stills and paused wallpapers need a fallback for missed shell events. */
+    if (us >= 50000) {
+        ULONGLONG now = GetTickCount64();
+        if (now >= next_check) return;
+        long long remaining = (long long)(next_check - now) * 1000;
+        if (us > remaining) us = remaining;
+    }
+    LARGE_INTEGER due;
+    due.QuadPart = -us * 10; /* relative, in 100 ns units */
+    BOOL precise = us < 50000 && frame_timer &&
+        SetWaitableTimer(frame_timer, &due, 0, NULL, NULL, FALSE);
+    DWORD timeout = (DWORD)((us + 999) / 1000);
+    if (MsgWaitForMultipleObjectsEx(precise ? 1 : 0, &frame_timer, precise ? INFINITE : timeout,
+                                    QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED)
+        Sleep(timeout);
+}
+
 API int pump(void) {
     MSG msg;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+        if (!msg.hwnd && msg.message == WM_DISPLAYCHANGE) invalid |= 2;
+        if (!msg.hwnd && msg.message == WM_APP + 1) invalid |= (int)msg.wParam;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+    }
+    ULONGLONG now = GetTickCount64();
+    if (now >= next_check) {
+        invalid |= 8;
+        next_check = now + 500;
     }
     int state = invalid;
     invalid = 0;
@@ -287,7 +395,7 @@ typedef struct Coverage {
     const RECT *rect;
     RECT work;
     HWND shell, parent, foreground;
-    int hidden;
+    int visibility;
 } Coverage;
 
 static BOOL desktop_window(HWND window, HWND shell) {
@@ -329,7 +437,10 @@ static BOOL CALLBACK covers_display(HWND current, LPARAM data) {
     RECT r;
     if (!GetWindowRect(current, &r)) return TRUE;
     BOOL maximized = IsZoomed(current) && contains_rect(&r, &check->work);
-    if (!maximized && !contains_rect(&r, check->rect)) return TRUE;
+    BOOL full = maximized || contains_rect(&r, check->rect);
+    RECT overlap;
+    if (!full && (current != check->foreground || !IntersectRect(&overlap, &r, check->rect)))
+        return TRUE;
     LONG_PTR ex = GetWindowLongPtrW(current, GWL_EXSTYLE);
     if (desktop_window(current, check->shell) || overlay(current, ex)) return TRUE;
     /* A borderless game on another display can lose focus. For an ambiguous
@@ -340,11 +451,12 @@ static BOOL CALLBACK covers_display(HWND current, LPARAM data) {
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(current, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)))
         && cloaked) return TRUE;
-    check->hidden = 1;
-    return FALSE;
+    check->visibility = full ? 2 : 1;
+    return !full;
 }
 
-API int covered(HWND surface, const RECT *m) {
+/* Clear, partly covered by the active app, or fully covered. */
+API int desktop_visibility(HWND surface, const RECT *m) {
     Coverage check = {m, *m, GetShellWindow(), GetParent(surface), GetForegroundWindow(), 0};
     MONITORINFO info = {sizeof(info)};
     if (GetMonitorInfoW(MonitorFromRect(m, MONITOR_DEFAULTTONULL), &info))
@@ -358,7 +470,11 @@ API int covered(HWND surface, const RECT *m) {
         if (top == check.parent || desktop_window(top, check.shell)) return 0;
     }
     EnumWindows(covers_display, (LPARAM)&check);
-    return check.hidden;
+    return check.visibility;
+}
+
+API int covered(HWND surface, const RECT *m) {
+    return desktop_visibility(surface, m) == 2;
 }
 
 API int present_scaled(HWND surface, int width, int height, const void *bgrx, const int *dest) {

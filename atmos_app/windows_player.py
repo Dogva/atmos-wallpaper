@@ -3,6 +3,7 @@
 import ctypes
 import hashlib
 import json
+import math
 import queue
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from multiprocessing.connection import Client, Listener
 
 import cairo
 
-from . import scenes
+from . import playback, scenes
 
 PIPE = r"\\.\pipe\Atmos-" + hashlib.sha256(str(scenes.HOME).casefold().encode()).hexdigest()[:24]
 STOPPED = {"state": "stopped", "id": None}
@@ -59,8 +60,28 @@ def native():
     desktop.detach.argtypes = (HWND,)
     desktop.detach.restype = None
     desktop.alive.argtypes = (HWND,)
+    if hasattr(desktop, "check_desktop"):
+        desktop.check_desktop.argtypes = (HWND, ctypes.POINTER(RECT))
+    else:
+        desktop.check_desktop = lambda hwnd, rect: desktop.alive(hwnd)
     desktop.covered.argtypes = (HWND, ctypes.POINTER(RECT))
+    if hasattr(desktop, "desktop_visibility"):
+        desktop.desktop_visibility.argtypes = (HWND, ctypes.POINTER(RECT))
+    else:
+        # Older portable builds only detect a covering foreground window.
+        desktop.desktop_visibility = lambda hwnd, rect: playback.COVERED * desktop.covered(hwnd, rect)
+    if not hasattr(desktop, "display_suspended"):
+        desktop.display_suspended = lambda: False
+    if not hasattr(desktop, "on_battery"):
+        desktop.on_battery = lambda: False
+    if hasattr(desktop, "wait_for_work"):
+        desktop.wake_player.argtypes = (ctypes.c_int,)
+        desktop.wait_for_work.argtypes = (ctypes.c_longlong,)
+        desktop.wait_for_work.restype = None
+        desktop.watch_desktop.restype = desktop.unwatch_desktop.restype = desktop.wake_player.restype = None
     desktop.present.argtypes = (HWND, ctypes.c_int, ctypes.c_int, ctypes.c_void_p)
+    if hasattr(desktop, "present_scaled"):
+        desktop.present_scaled.argtypes = (*desktop.present.argtypes, ctypes.POINTER(ctypes.c_int))
     return desktop
 
 
@@ -143,6 +164,8 @@ def receive(listener, messages):
         try:
             if conn.poll(2):
                 messages.put((conn, conn.recv_bytes(4096)))
+                if hasattr(native(), "wait_for_work"):
+                    native().wake_player(0)
             else:
                 conn.close()
         except (EOFError, OSError):
@@ -152,7 +175,8 @@ def receive(listener, messages):
 class Output:
     """One simulation, clock and child window per assigned monitor."""
 
-    def __init__(self, display, key, scene, previous=None):
+    def __init__(self, display, key, scene, previous=None, low_impact=False):
+        from .player import render_size
         from .render import Renderer
 
         self.display = display
@@ -160,12 +184,22 @@ class Output:
         self.motion = scenes.motion(scene)
         self.paused = bool(previous and previous.paused)
         self.hidden = False
+        self.fps = None
         self.elapsed = previous.elapsed if previous else 0
         self.next_frame = 0
         self.window = None
+        self.retry_at = 0
         _, _, width, height = display.geometry
+        self.dest = None
+        if low_impact and self.motion == "animated" and hasattr(native(), "present_scaled"):
+            size = render_size(width, height, True, scene.get("aspect"))
+            if size != (width, height):
+                self.dest = (ctypes.c_int * 4)(0, 0, width, height)
+                width, height = size
         self.renderer = Renderer(scene, width, height, previous=previous.renderer if previous else None)
-        self.frame = self.renderer.frame(self.elapsed)
+        self.frame = self.renderer.desktop_frame(self.elapsed)
+        if self.motion == "clock":
+            self.next_frame = time.monotonic() + playback.until_minute()
 
     def attach(self):
         self.window = native().attach(self.display.rect)
@@ -177,9 +211,25 @@ class Output:
         self.present()
 
     def present(self):
+        if not self.window:
+            return
         self.frame.flush()
         data = ctypes.c_ubyte.from_buffer(self.frame.get_data())
-        native().present(self.window, self.frame.get_width(), self.frame.get_height(), ctypes.byref(data))
+        args = self.window, self.frame.get_width(), self.frame.get_height(), ctypes.byref(data)
+        ok = native().present(*args) if self.dest is None else native().present_scaled(*args, self.dest)
+        if not ok:
+            self.close()
+
+    def check_host(self, now, verify):
+        # Keep the simulation and the last frame while Explorer rebuilds its
+        # windows. A lost desktop host doesn't mean a disconnected monitor.
+        if verify and self.window and not native().check_desktop(self.window, self.display.rect):
+            self.close()
+        if not self.window and now >= self.retry_at:
+            self.window = native().attach(self.display.rect)
+            self.retry_at = 0 if self.window else now + 2
+            self.hidden = True
+            self.fps = None
 
     def close(self):
         if self.window:
@@ -191,12 +241,28 @@ class Output:
         return {"state": state, "id": self.key, "motion": self.motion}
 
     def tick(self, now, delta, fps, repaint):
-        if not (self.paused or self.hidden):
+        if self.fps is None and self.motion == "animated" and fps:
+            # The initial frame was already rendered and presented during attach.
+            self.next_frame = now + 1 / fps
+            delta = 0
+        elif self.fps is not None and self.fps != fps:
+            self.next_frame = 0
+        self.fps = fps
+        if self.hidden and fps:
+            # Skip time spent asleep and restore even a still or paused frame.
+            delta = 0
+            repaint = True
+        self.hidden = not fps
+        if self.hidden:
+            return
+        if not self.paused:
             self.elapsed += delta
-            if now >= self.next_frame:
-                self.renderer.draw(cairo.Context(self.frame), self.elapsed)
-                delay = {"still": float("inf"), "clock": 1, "animated": 1 / fps}[self.motion]
-                self.next_frame = now + delay
+            if self.motion != "still" and now >= self.next_frame:
+                self.frame = self.renderer.desktop_frame(self.elapsed, self.frame)
+                if self.motion == "clock":
+                    self.next_frame = now + playback.until_minute()
+                else:
+                    self.next_frame = playback.next_frame(now, self.next_frame, fps)
                 repaint = True
         if repaint:
             self.present()
@@ -212,13 +278,20 @@ class Player:
         self.check_layout = 0
         self.repaint_after = float("inf")
         self.mount_repaint = float("inf")
+        self.prefs = {}
         self.configure()
 
     def configure(self):
+        old_limit = self.prefs.get("low_impact", False)
         self.prefs = scenes.settings()
+        low_impact = self.prefs.get("low_impact", False)
+        self.battery = low_impact and bool(native().on_battery())
+        self.check_power = time.monotonic() + 5
         self.check_coverage = 0
-        for output in self.outputs.values():
-            output.next_frame = 0
+        if old_limit != low_impact:
+            for output in list(self.outputs.values()):
+                if output.motion == "animated":
+                    self.replace([output.display], output.key)
 
     def replace(self, targets, key, refresh=False):
         # Stage the scene before changing any live assignment. Reuse the window
@@ -230,7 +303,8 @@ class Player:
         try:
             for display in targets:
                 old = self.outputs.get(display.device)
-                new = Output(display, key, scene, old if refresh or old and key == old.key else None)
+                previous = old if refresh or old and key == old.key else None
+                new = Output(display, key, scene, previous, self.prefs.get("low_impact", False))
                 replacements[display.device] = new
                 if not old:
                     new.attach()
@@ -257,7 +331,7 @@ class Player:
         connected = {d.device: d for d in screens}
         for device, output in list(self.outputs.items()):
             display = connected.get(device)
-            if display and output.display.geometry == display.geometry and native().alive(output.window):
+            if display and output.display.geometry == display.geometry:
                 output.display = display
                 continue
             self.disconnected[device] = (output.key, output.paused)
@@ -288,7 +362,7 @@ class Player:
             "id": next(iter(ids)) if len(ids) == 1 else None,
             "state": "playing" if "playing" in states else "hidden" if "hidden" in states else "paused",
             "motion": "animated" if "animated" in motions else "clock" if "clock" in motions else "still",
-            "fps": self.prefs["fps"],
+            "fps": scenes.frame_limit(self.prefs, self.battery),
             "monitors": rows,
         }
 
@@ -320,6 +394,7 @@ class Player:
                 if saved == old:
                     self.disconnected[device] = (new, paused)
         elif action in ("pause", "resume"):
+            self.check_coverage = 0
             for d in targets:
                 if output := self.outputs.get(d.device):
                     output.paused = action == "pause"
@@ -348,57 +423,89 @@ class Player:
             self.tray.start()
         choice = native().tray_command(int(all(o.paused for o in self.outputs.values())))
         if choice in (2, 3):
+            self.check_coverage = 0
             for output in self.outputs.values():
                 output.paused = choice == 2
                 output.next_frame = 0
         return choice == 4
 
     def run(self, messages):
-        last = time.monotonic()
+        wait = getattr(native(), "wait_for_work", None)
+        last = None
+        asleep = False
         while True:
             now = time.monotonic()
-            timeout = 0.1
+            timeout = 10
+            moving = False
             if self.outputs:
                 if self.tray_event():
                     return
                 event = native().pump()
-                if event == 2 or now >= self.check_layout:
+                sleeping = bool(native().display_suspended())
+                layout = event & 2 or now >= self.check_layout or (asleep and not sleeping)
+                if layout:
                     self.sync()
-                    self.check_layout = now + 2
+                    self.check_layout = now + (30 if wait else 2)
                 # Explorer can repaint its background just after a child is
                 # mounted. Re-present the cached frames once the layout settles,
                 # including stills and manually paused scenes.
-                repaint = bool(event) or now >= self.repaint_after
+                repaint = bool(event & 3) or now >= self.repaint_after
                 if now >= self.mount_repaint:
                     repaint = True
                     self.mount_repaint = float("inf")
-                if event:
+                if event & 3:
                     self.repaint_after = now + 0.35
                 elif repaint:
                     self.repaint_after = float("inf")
-                check = now >= self.check_coverage
+                verify = bool(layout or event & (4 | 8)) or asleep != sleeping
+                check = event or asleep != sleeping or now >= self.check_coverage
+                asleep = sleeping
                 if check:
-                    self.check_coverage = now + 0.75
+                    self.check_coverage = now + (0.5 if wait else 0.25)
+                wake = min(self.check_layout, self.mount_repaint, self.repaint_after)
+                if not wait:
+                    wake = min(wake, self.check_coverage)
+                if self.prefs.get("low_impact") and not asleep and now >= self.check_power:
+                    self.battery = bool(native().on_battery())
+                    self.check_power = now + 5
+                    check = True
+                watch_coverage = self.prefs["auto_pause"] and not asleep
                 for device, output in list(self.outputs.items()):
-                    if check:
-                        output.hidden = bool(
-                            self.prefs["auto_pause"]
-                            and native().covered(output.window, output.display.rect)
-                        )
+                    output.check_host(now, verify)
+                    if not output.window:
+                        output.hidden = True
+                        wake = min(wake, output.retry_at)
+                        continue
+                    fps = output.fps
+                    if check or fps is None:
+                        visibility = playback.CLEAR
+                        if watch_coverage:
+                            visibility = native().desktop_visibility(output.window, output.display.rect)
+                        fps = scenes.frame_limit(self.prefs, self.battery, visibility=visibility, asleep=asleep)
                     try:
-                        output.tick(now, now - last, self.prefs["fps"], repaint)
+                        output.tick(now, now - last if last is not None else 0, fps, repaint)
                     except (OSError, ValueError, cairo.Error) as exc:
                         print(f"Monitor {output.display.number} stopped: {exc}", flush=True)
                         self.outputs.pop(device).close()
                         self.disconnected[device] = (None, False)
                         continue
-                    if not output.paused and not output.hidden:
-                        timeout = min(timeout, max(0, output.next_frame - time.monotonic()))
+                    if not output.paused and not output.hidden and output.motion != "still":
+                        wake = min(wake, output.next_frame)
+                        moving |= output.motion == "animated"
+                    # A resize can change coverage without changing the foreground window.
+                    if watch_coverage and not output.paused and output.motion == "animated":
+                        wake = min(wake, self.check_coverage)
                 if not self.outputs:
                     return
-            last = now
+                timeout = max(0, wake - time.monotonic())
+            last = now if moving else None
             try:
-                conn, raw = messages.get(timeout=timeout if self.outputs else 10)
+                if wait and self.outputs:
+                    if timeout and messages.empty():
+                        wait(math.ceil(timeout * 1_000_000))
+                    conn, raw = messages.get_nowait()
+                else:
+                    conn, raw = messages.get(timeout=timeout)
             except queue.Empty:
                 if not self.outputs:
                     return
@@ -423,10 +530,15 @@ def serve():
     player = Player()
     messages = queue.Queue()
     with Listener(PIPE, "AF_PIPE") as listener:
-        threading.Thread(target=receive, args=(listener, messages), daemon=True).start()
+        watching = hasattr(native(), "wait_for_work")
+        if watching:
+            native().watch_desktop()
         try:
+            threading.Thread(target=receive, args=(listener, messages), daemon=True).start()
             player.run(messages)
         finally:
+            if watching:
+                native().unwatch_desktop()
             for output in player.outputs.values():
                 output.close()
             if player.tray:

@@ -14,7 +14,7 @@ gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Pango, PangoCairo
 
-from .scenes import ASSETS, expanded, image_path, motion
+from .scenes import ASSETS, expanded, first_exposed_layer, image_path, motion
 from .weather import Clouds, Flock, Forest, Wind, noise, random_at
 
 
@@ -416,18 +416,20 @@ class Renderer:
         self.output_size = (width, height)
         if self.width * self.height > 36_000_000:
             raise ValueError("Choose a smaller output or an aspect closer to the screen.")
-        # The landscape shader already includes the photo. Avoid allocating and
-        # copying a second full-size surface underneath an opaque moving layer.
-        needs_photo = any(l["type"] in ("cutout", "program") for l in scene["layers"])
-        first = scene["layers"][:1]
-        opaque_landscape = (
+        # Skip work hidden by a landscape or world, preserving the original
+        # layer numbers for seeded effects and the clean plate for cutouts.
+        start = first_exposed_layer(scene)
+        layers = scene["layers"][start:]
+        needs_photo = any(l["type"] in ("cutout", "program") for l in layers)
+        first = layers[:1]
+        opaque_animation = (
             first
-            and first[0]["type"] == "landscape"
+            and first[0]["type"] in ("world", "landscape")
             and first[0].get("opacity", 1) == 1
             and motion({"layers": first}) == "animated"
         )
         self.base = None
-        if needs_photo or not opaque_landscape:
+        if needs_photo or not opaque_animation:
             self.base = cairo.ImageSurface(cairo.FORMAT_RGB24, self.width, self.height)
             ctx = cairo.Context(self.base)
             backdrop(ctx, scene["background"], self.width, self.height)
@@ -441,7 +443,7 @@ class Renderer:
             copy.paint()
         self.wind = Wind(scene)
         self.dynamic = []
-        for index, raw in enumerate(scene["layers"]):
+        for index, raw in enumerate(layers, start):
             layer = expanded(raw)
             if not layer["visible"] or not layer["opacity"]:
                 continue
@@ -486,6 +488,8 @@ class Renderer:
                 self.dynamic.append((layer, data))
             else:
                 paint(ctx, layer, 0, self.width, self.height, data, self.wind)
+        if opaque_animation:
+            self.base = None  # Cutouts and scripts retain the photo themselves.
 
     def draw(self, ctx, seconds):
         ctx.save()
@@ -501,6 +505,20 @@ class Renderer:
         frame = cairo.ImageSurface(cairo.FORMAT_RGB24, *self.output_size)
         self.draw(cairo.Context(frame), seconds)
         return frame
+
+    def desktop_frame(self, seconds, previous=None):
+        """Borrow an exact-size surface for Windows presentation, without a second copy."""
+        if self.output_size == (self.width, self.height):
+            if not self.dynamic:
+                return self.base
+            if self.base is None and len(self.dynamic) == 1:
+                layer, source = self.dynamic[0]
+                if (source.width, source.height) == self.output_size:
+                    return source.image(seconds * layer["speed"], self.wind)
+        if previous is None:
+            return self.frame(seconds)
+        self.draw(cairo.Context(previous), seconds)
+        return previous
 
     def png(self, path, seconds=0, grid=False):
         frame = self.frame(seconds)

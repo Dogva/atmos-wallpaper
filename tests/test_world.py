@@ -158,6 +158,34 @@ class WorldTests(unittest.TestCase):
             self.assertTrue(scenes.read(changed)["layers"][0]["rain"])
             self.assertFalse(layer["rain"])
 
+    def test_animation_behind_an_opaque_world_is_skipped(self):
+        scene = gltf.import_scene(scenes.ROOT / "tests/fixtures/lantern-lake.glb")
+        scene["aspect"] = 16 / 9
+        world = scene["layers"][0]
+        world["speed"] = 0
+        scene["layers"] = [{"type": "rain"}, {"type": "clock"}, world]
+        self.assertEqual(scenes.motion(scene), "still")
+        self.assertFalse(Renderer(scene, 400, 225).dynamic)
+        world["opacity"] = 0.5
+        self.assertEqual(scenes.motion(scene), "animated")
+        self.assertEqual(len(Renderer(scene, 400, 225).dynamic), 3)
+
+    def test_desktop_uses_opaque_world_pixels_only_when_they_match(self):
+        scene = gltf.import_scene(scenes.ROOT / "tests/fixtures/lantern-lake.glb")
+        scene["aspect"] = 16 / 9
+        scene["layers"][0]["speed"] = 0.75
+        renderer = Renderer(scene, 400, 225)
+        self.assertIsNone(renderer.base)
+        self.assertIs(renderer.desktop_frame(3), renderer.world.surface)
+        self.assertEqual(bytes(renderer.desktop_frame(3).get_data()), bytes(renderer.frame(3).get_data()))
+        for width, opacity in [(350, 1), (400, 0.5)]:
+            scene["layers"][0]["opacity"] = opacity
+            renderer = Renderer(scene, width, 225)
+            desktop = renderer.desktop_frame(3)
+            self.assertIsNot(desktop, renderer.world.surface)
+            self.assertIs(desktop, renderer.desktop_frame(4, desktop))
+            self.assertEqual(bytes(desktop.get_data()), bytes(renderer.frame(4).get_data()))
+
     def test_camera_projection(self):
         data = {
             "version": 1,

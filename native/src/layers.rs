@@ -11,6 +11,45 @@ fn color(v: &V) -> [f32; 3] {
         .unwrap_or(0xffffff);
     [16, 8, 0].map(|i| ((x >> i) & 255) as f32 / 255.)
 }
+// Keep the full viewport for UVs, but don't run the fragment shader across
+// transparent regions. Bounds mirror layer.frag, with a two-pixel margin
+// for antialiasing and rounding at the edges.
+fn draw_layer(
+    kind: &str,
+    [w, h]: [f32; 2],
+    [x, y]: [f32; 2],
+    span: [f32; 2],
+    size: f32,
+    y_offset: i32,
+) {
+    let [left, top, right, bottom] = match kind {
+        "text" | "clock" | "image" | "aurora" | "orb" => {
+            let [rx, ry] = if kind == "orb" {
+                [size * h / w, size]
+            } else {
+                span.map(|s| s * 0.5)
+            };
+            [x - rx, y - ry, x + rx, y + ry]
+        }
+        // The four hill harmonics have total amplitude 0.074 * size.
+        "hills" => [0., y - 0.074 * size, 1., 1.],
+        "clouds" => [0., 0., 1., span[1]],
+        _ => return screen(),
+    };
+    let x0 = (left * w - 2.).floor().max(0.) as i32;
+    let y0 = (top * h - 2.).floor().max(0.) as i32;
+    let x1 = (right * w + 2.).ceil().min(w) as i32;
+    let y1 = (bottom * h + 2.).ceil().min(h) as i32;
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    unsafe {
+        gl::Enable(gl::SCISSOR_TEST);
+        gl::Scissor(x0, y_offset + y0, x1 - x0, y1 - y0);
+        screen();
+        gl::Disable(gl::SCISSOR_TEST);
+    }
+}
 type Tex = (u32, f32, f32);
 #[derive(Default)]
 pub struct Layers {
@@ -126,31 +165,37 @@ impl Layers {
         wind: &Wind,
         camera_h: i32,
     ) -> Result<Target> {
-        let world = world(scene).filter(|l| on(l, "visible"));
-        if layers(scene).len() == 1 && world.is_some_and(|l| n(l, "opacity", 1.) >= 1.) {
-            return Ok(out);
-        }
-        let dst = if world.is_some() {
-            if self.composite.is_none() {
-                self.composite = Some(g.target(out.w, out.h, false, false)?)
+        // Opaque worlds already fill the output. Blend subsequent layers in
+        // place, preserving the original indices used for their random seeds.
+        let stack = layers(scene);
+        let world = stack
+            .iter()
+            .position(|l| l["type"] == "world" && on(l, "visible") && n(l, "opacity", 1.) > 0.);
+        let (start, dst) = match world {
+            Some(i) if n(&stack[i], "opacity", 1.) >= 1. => {
+                if i + 1 == stack.len() {
+                    return Ok(out);
+                }
+                (i + 2, out) // Include the background in the skipped prefix.
             }
-            self.composite.unwrap()
-        } else {
-            out
+            Some(_) => {
+                if self.composite.is_none() {
+                    self.composite = Some(g.target(out.w, out.h, false, false)?)
+                }
+                (0, self.composite.unwrap())
+            }
+            None => (0, out),
         };
-        dst.begin(g.empty);
+        if start == 0 {
+            dst.begin(g.empty);
+        }
 
         let bg = &scene["background"];
         // A fully opaque landscape writes every pixel, including the plate.
         let opaque_landscape = world.is_none()
-            && layers(scene).first().is_some_and(|l| {
+            && stack.first().is_some_and(|l| {
                 l["type"] == "landscape" && on(l, "visible") && n(l, "opacity", 1.) == 1.
             });
-        let photo = if let Some(key) = bg["image"].as_str() {
-            Some(self.picture(g, key)?)
-        } else {
-            None
-        };
         let a = n(bg, "angle", 90.).to_radians();
         let low = color(&bg["colors"][0]);
         let high = color(
@@ -166,8 +211,8 @@ impl Layers {
         };
         let vel = wind.velocity(t);
         let travel = t as f32 * n(&scene["weather"], "wind", 0.15) + vel * 0.08;
-        for (i, l) in std::iter::once(bg).chain(layers(scene)).enumerate() {
-            if (i == 0 && opaque_landscape) || !on(l, "visible") {
+        for (i, l) in std::iter::once(bg).chain(stack).enumerate().skip(start) {
+            if (i == 0 && opaque_landscape) || !on(l, "visible") || n(l, "opacity", 1.) == 0. {
                 continue;
             }
             let k = l["type"].as_str().unwrap_or("");
@@ -219,7 +264,8 @@ impl Layers {
             );
             let kind = match k {
                 "" | "cutout" => {
-                    if let Some((tex, w, h)) = photo {
+                    if let Some(key) = bg["image"].as_str() {
+                        let (tex, w, h) = self.picture(g, key)?;
                         picture = Some(tex);
                         span = [(w / h / ar).max(1.), (ar * h / w).max(1.)]
                     }
@@ -331,13 +377,11 @@ impl Layers {
             u.v("high", &high);
             u.f("size", size);
             u.v("span", &span);
-            u.v(
-                "center",
-                &[
-                    n(l, "x", 0.5),
-                    n(l, "y", if k == "trees" { 1. } else { 0.5 }),
-                ],
-            );
+            let center = [
+                n(l, "x", 0.5),
+                n(l, "y", if k == "trees" { 1. } else { 0.5 }),
+            ];
+            u.v("center", &center);
             u.f("coverage", n(l, "coverage", 0.54));
             u.f(
                 "opacity",
@@ -390,9 +434,59 @@ impl Layers {
                         )
                     }
                 }
-                screen()
+                draw_layer(k, res, center, span, size, dst.h - height)
             }
         }
         Ok(dst)
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+#[ignore = "Requires an OpenGL 3.3 EGL context"]
+fn opaque_world_overlays_and_top_down_blit() -> Result<()> {
+    use crate::framing::Framing;
+    use serde_json::json;
+
+    crate::context::init()?;
+    let mut gpu = Gpu::new();
+    let mut layers = Layers::default();
+    let out = gpu.target(127, 71, false, false)?;
+    // Stand in for a rendered world with a vertical gradient so a flipped
+    // desktop copy would be distinguishable without bundling a 3D fixture.
+    let gradient = json!({"background":{"colors":["#000044","#0000ff"]}});
+    let wind = Wind::new(&gradient);
+    let mut scene = json!({"layers":[
+        {"type":"tint","color":"#ff0000","opacity":1.0},
+        {"type":"world"},
+        {"type":"orb","size":0.1,"color":"#00ff00"}
+    ]});
+    layers.compose(&mut gpu, &gradient, out, 0., &wind, out.h)?;
+    let plain = out.read();
+    let result = layers.compose(&mut gpu, &scene, out, 0., &wind, out.h)?;
+    assert!(layers.composite.is_none());
+    let with_orb = result.read();
+    let center = 4 * (35 * 127 + 63);
+    assert_eq!(&with_orb[center..center + 4], &[0, 255, 0, 255]);
+    assert_eq!(&with_orb[..4], &plain[..4]);
+
+    // A translucent world needs the tint below it and a separate target.
+    layers.compose(&mut gpu, &gradient, out, 0., &wind, out.h)?;
+    scene["layers"][1]["opacity"] = 0.5.into();
+    let blended = layers.compose(&mut gpu, &scene, out, 0., &wind, out.h)?;
+    assert_ne!(blended.fbo, out.fbo);
+    assert!((127..=128).contains(&blended.read()[0]));
+
+    // Scale the scene by 2x between two black letterbox bars.
+    let fitted = gpu.target(254, 182, false, false)?;
+    let screen = (fitted.w, fitted.h);
+    let placement = Framing::default().placement((out.w, out.h), screen);
+    out.blit(fitted.fbo, screen, &placement);
+    let pixels = fitted.read();
+    let row = |y: usize| &pixels[y * 254 * 4..][..4];
+    assert_eq!(row(19), &[0, 0, 0, 255]);
+    assert_eq!(row(20), &plain[..4]);
+    assert_eq!(row(161), &plain[plain.len() - 4..]);
+    assert_eq!(row(162), &[0, 0, 0, 255]);
+    Ok(())
 }

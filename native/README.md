@@ -1,24 +1,24 @@
-# Atmos 0.4.12 · native Windows preview
+# Atmos 0.4.13 · native Windows preview
 
 See [START HERE](START%20HERE.txt) for setup and Studio controls and [AGENTS.md](AGENTS.md) for automation. Quit any previous player before starting this one. Use **Save as a new copy** to keep the original wallpaper intact. Both editions use the same library. Set `ATMOS_HOME` to a separate directory to isolate experiments.
 
-The Rust editor uses egui and OpenGL. A separate process owns the desktop surfaces, tray and local control pipe. Closing Studio releases its preview and UI resources. Each display has its own scene, pause state, fit mode and zoom. The default Fit preserves the full frame. Projections with a volumetric sky (versions 3 and 4) render additional sky and precipitation above the camera on taller screens, up to 40% more height. Other aspect mismatches may leave black bars. Fill crops the scene to the display. The normal playback path presents GPU textures directly. A GDI fallback copies pixels back to system memory when needed. The player can pause covered displays and reuse static frames. A clock alone schedules updates at minute boundaries.
+The Rust editor uses egui and OpenGL. A separate process owns the desktop surfaces, tray and local control pipe. Closing Studio releases its preview and UI resources. Each display has its own scene, pause state, fit mode and zoom. The default Fit preserves the full frame. Projections with a volumetric sky (versions 3 and 4) render additional sky and precipitation above the camera on taller screens, up to 40% more height. Other aspect mismatches may leave black bars. Fill crops the scene to the display. Atmos renders offscreen on the GPU and copies the visible pixels into a reusable bitmap. GDI presents it inside Explorer, keeping monitor-sized OpenGL swaps off the desktop. The player can pause covered displays and reuse static frames. A clock alone schedules updates at minute boundaries.
 
 The camera projection path retains the existing simulation kernels in C and GLSL shaders. The Windows shell helpers are also compiled from C. This keeps the scene assets and shader inputs compatible. The native player caps the internal 3D render at 2560 pixels on the longest side and 3,686,400 pixels in total, then scales to the monitor. Studio uses a smaller live preview. GPU overlays and the native Koi Pond effect can differ from the classic GTK edition. Third-party Python layers are unsupported. Files using those layers remain on disk for the classic app.
 
-## Low impact playback
+## Playback and power use
 
-**Settings → Playback → Low impact** defaults to on. Animated desktops use a 1920 × 1080 pixel budget per display, scaled to the scene aspect ratio. Playback respects lower frame limits and caps higher ones at 15 FPS on AC power or 10 FPS on battery. Turn the setting off to restore the saved frame limit and normal resolution. Still scenes and PNG export keep their usual resolution.
+The default frame limit is 60 FPS. **Settings → Playback → Save power behind other apps** is enabled by default. The active app lowers the limit to 10 FPS on each monitor it partly covers. A maximized or fullscreen app pauses animation on the display it covers. Transparent overlays and utility windows are ignored. Studio pauses its preview when you switch apps. Locking Windows or turning the screen off suspends the player independently of these settings.
 
-The player runs below normal CPU priority. **Pause when a display is covered** checks each monitor for maximized and fullscreen apps. It ignores transparent overlays and utility windows. Showing the desktop resumes animation on uncovered screens. Windows lock and display-off notifications suspend all outputs independently of auto-pause. Studio pauses its own preview while unfocused in Low impact mode.
+For longer battery life, **Low impact** caps animated desktops at about two million pixels per display, 15 FPS on external power and 10 FPS on battery. Lower frame limits still apply. Still scenes and PNG exports keep their usual resolution. Upgrades preserve saved choices. To use 60 FPS, turn off **Low impact** and select **60**.
 
-Run `atmos-cli.exe status` to check each monitor. The state `hidden` means the player is waiting for the display to become visible. The state `paused` means you need to choose **Resume**. You can switch off automatic pausing in **Settings → Playback** while keeping **Low impact** on.
+Run `atmos-cli.exe status` to check each monitor. The state `hidden` means the player is waiting for the display to become visible. The state `paused` means you need to choose **Resume**. The `target_fps` field shows the current animation limit, with zero for suspended or static scenes. Compare `rendered_frames` across two samples to measure newly rendered frames. Repainting the cached image leaves this counter unchanged.
 
 ## Desktop window placement
 
 Atmos creates a disabled, click-through child of Explorer's desktop and keeps it hidden during setup. It verifies the shell process, icon view, screen bounds and window order before showing the child. Restored wallpapers wait at least half a second and are checked again before they appear. A separate check continues during playback and manual pauses, even with auto-pause disabled.
 
-If Explorer replaces the icon view, the child loses its parent or the desktop moves above a taskbar or app, Atmos withdraws its own window. The player retries on its regular display checks without moving any other windows or clearing the assignment. If the shell layout is unsupported, the original desktop remains visible.
+If Explorer replaces the icon view, the child loses its parent or the desktop moves above a taskbar or app, Atmos withdraws its own window. Windows foreground and window-order events trigger safety checks, with a periodic check for missed events. The player reconnects to a safe desktop using the cached frame and saved pause state. It never moves another app’s windows. If the shell layout is unsupported, the original desktop remains visible.
 
 ## Illustrated landscapes
 
@@ -58,7 +58,7 @@ rustup target add x86_64-pc-windows-gnu
 ./release.sh
 ```
 
-The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.12-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
+The script packages a fixed list of starter assets and executables in `../dist/Atmos-0.4.13-rust-preview-windows-x64.zip`. It does not package the local library. To also create the Windows installer, install `wixl` and run `./release.sh --msi`. The MSI installs Atmos under Program Files and adds a Start menu shortcut. Quit the tray player and turn off automatic startup in Settings before uninstalling.
 
 The Linux build of this Rust project supports CLI rendering and tests. Desktop playback and the native editor require Windows. The [GTK edition](../README.md#install-atmos) supports desktop playback on Linux with X11.
 
@@ -76,4 +76,4 @@ The full test run needs EGL and an OpenGL 3.3 context. For a local rendering ben
 .\atmos-cli.exe benchmark last-train --width 1920 --height 1080 --frames 180 --readback
 ```
 
-Each run warms up for eight frames, advances scene time at 24 fps and reports average render time. The second command includes a GPU-to-CPU copy. Neither measures Explorer presentation, power draw or the cost of keeping the editor open.
+Each run warms up for eight frames, advances scene time at 60 FPS and reports the frame budget and average render time. Use `--fps 30` to simulate a different rate. The second command includes a GPU-to-CPU copy. Neither measures Explorer presentation, power draw or the cost of keeping the editor open.

@@ -1,5 +1,4 @@
-// Scene and screen rectangles use top-left coordinates. The GPU presenter
-// flips the vertical axis once when it writes the Windows back buffer.
+// Scene, screen and cached Windows bitmap rectangles all use top-left coordinates.
 use crate::library;
 use serde_json::Value;
 

@@ -9,15 +9,15 @@ A live wallpaper editor and player for Windows and Linux. Animate photos and 3D 
 Open the [latest release](https://github.com/Dogva/atmos-wallpaper/releases/latest) and choose a download under **Assets**.
 
 - **Windows 10 or 11 x64** — Run the MSI and open **Atmos** from the Start menu. For a portable copy, extract the entire Windows ZIP and run `Atmos.exe`. The native Windows preview is unsigned.
-- **Ubuntu 24.04 amd64** — Download the classic edition’s `.deb` and run `sudo apt install ./atmos-wallpaper_0.4.12-1_amd64.deb` from the download folder. Open **Atmos** from Applications. For live wallpaper playback, sign in to **Ubuntu on Xorg**.
+- **Ubuntu 24.04 amd64** — Download the classic edition’s `.deb` and run `sudo apt install ./atmos-wallpaper_0.4.13-1_amd64.deb` from the download folder. Open **Atmos** from Applications. For live wallpaper playback, sign in to **Ubuntu on Xorg**.
 
 Quit any previous player before switching versions. Both editions require OpenGL 3.3 for the included landscapes. Select a wallpaper and click **Apply wallpaper**.
 
-### Low impact playback
+### Playback and power use
 
-**Settings → Playback → Low impact** is on by default, including after an upgrade. It limits animated wallpapers to 15 FPS on external power and 10 FPS on battery. Atmos renders about two million pixels per animated scene at most and scales the result to your screen. Still wallpapers and PNG exports keep their usual resolution. Turn Low impact off to restore your previous frame limit and rendering resolution.
+Atmos targets 60 FPS when the desktop is visible. On each monitor, automatic power saving limits playback to 10 FPS when the active app partly covers the wallpaper and pauses it behind a maximized or fullscreen app. The editor pauses its preview when you switch away. Static wallpapers reuse their last frame. Windows also suspends animation while locked or the screen is off.
 
-The desktop player runs at a lower CPU priority. With automatic pausing enabled, a maximized or fullscreen app pauses the animation on the display it covers, even when you work on a different monitor. Windows also suspends playback when the session locks or the display turns off. A manual pause stays in place until you choose Resume.
+Atmos keeps saved frame limits. For 60 FPS after upgrading, open **Settings → Playback**, turn off **Low impact** and select **60**. For longer battery life, **Low impact** limits animated wallpaper resolution to about two million pixels and playback to 15 FPS on external power or 10 FPS on battery. Still images and PNG exports keep their usual resolution.
 
 ### Windows desktop protection
 
@@ -49,9 +49,9 @@ For your own artwork, Studio also offers independent layers such as **Ripples**,
 
 Atmos keeps the original Drift library paths for compatibility.
 
-The [native Windows 0.4.12 preview](native/README.md) includes the Rust player, Studio, CLI and MCP server. See [the quick start](native/START%20HERE.txt) for import, playback and editing. It shares the classic edition’s library and does not execute custom Python layers.
+The [native Windows 0.4.13 preview](native/README.md) includes the Rust player, Studio, CLI and MCP server. See [the quick start](native/START%20HERE.txt) for import, playback and editing. It shares the classic edition’s library and does not execute custom Python layers.
 
-## Classic edition (0.4.12)
+## Classic edition (0.4.13)
 
 Atmos is a local wallpaper editor and player for Windows and Linux. Scenes can contain a live 3D environment, photo, gradient and ordered overlays. One wind field drives procedural clouds, tree movement, particles and flight. A Python layer can run a custom simulation with persistent state.
 
@@ -61,7 +61,7 @@ Extract the whole ZIP into a folder and launch **Atmos.exe**. The runtime is inc
 
 ### Import a prepared wallpaper
 
-Quit the previous version from the tray before upgrading. Check for **Atmos 0.4.12** in Settings. Drop the original GLB file onto **Atmos.exe** or into **Library**, or choose **Import**. Atmos recognizes prepared camera projections and saves them to **My scenes** with their lighting and weather. The preview shows the full composition. Choose **Apply wallpaper** to start playback or **3D effects** to adjust the simulation.
+Quit the previous version from the tray before upgrading. Check for **Atmos 0.4.13** in Settings. Drop the original GLB file onto **Atmos.exe** or into **Library**, or choose **Import**. Atmos recognizes prepared camera projections and saves them to **My scenes** with their lighting and weather. The preview shows the full composition. Choose **Apply wallpaper** to start playback or **3D effects** to adjust the simulation.
 
 Opening the same unchanged file again selects the existing copy. If you edited it, importing the original creates a separate copy. Untouched projections saved by 0.2.0 with generic sky settings recover their original defaults when opened. Files remain local in `%LOCALAPPDATA%\drift`. Ordinary Blender models still open in Studio.
 

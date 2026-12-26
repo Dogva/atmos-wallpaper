@@ -11,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
-from . import scenes
+from . import playback, scenes
 from .render import Renderer, rgb
 from .weather import Wind
 
@@ -242,26 +242,84 @@ class WindTrace(Gtk.DrawingArea):
         ctx.fill()
 
 
+class FrameClock:
+    """Drive a mapped GTK widget and exclude suspended time from its simulation."""
+
+    def __init__(self, widget, elapsed=0):
+        self.widget = widget
+        self.frozen = elapsed
+        self.timeout = self.tick = None
+
+    def elapsed(self):
+        return self.frozen if self.frozen is not None else time.monotonic() - self.started
+
+    def stop(self):
+        self.frozen = self.elapsed()
+        if self.timeout:
+            GLib.source_remove(self.timeout)
+            self.timeout = None
+        if self.tick:
+            self.widget.remove_tick_callback(self.tick)
+            self.tick = None
+
+    def start(self, motion, fps):
+        self.stop()
+        if not fps:
+            return
+        self.widget.queue_draw()
+        if motion == "still":
+            return
+        self.started = time.monotonic() - self.frozen
+        self.frozen = None
+        self.due = 0
+        self.fps = fps if motion == "animated" else 0
+        if self.fps >= 30:
+            # A repeating 17 ms timer regularly misses a 60 Hz refresh.
+            self.tick = self.widget.add_tick_callback(self.update)
+        else:
+            self.wait()
+
+    def update(self, widget, clock):
+        now = clock.get_frame_time() / 1_000_000
+        if now + 0.001 >= self.due:
+            widget.queue_draw()
+            self.due = playback.next_frame(now, self.due, self.fps)
+        return True
+
+    def wait(self):
+        # Sleep between slow frames. Clocks only show minutes or dates.
+        now = time.monotonic()
+        if self.fps:
+            self.due = playback.next_frame(now, self.due, self.fps)
+        else:
+            self.due = now + playback.until_minute()
+        self.timeout = GLib.timeout_add(math.ceil(1000 * (self.due - now)), self.redraw)
+
+    def redraw(self):
+        self.widget.queue_draw()
+        self.wait()
+        return False
+
+
 class Preview(Gtk.DrawingArea):
-    def __init__(self, scene, mode="framed", fps=24, selected=False):
+    def __init__(self, scene, mode="framed", fps=playback.DEFAULT_FPS, selected=False):
         super().__init__()
         self.mode, self.fps, self.selected = mode, fps, selected
-        self.renderer = self.size = self.timer = self.error = None
+        self.renderer = self.size = self.error = None
         self.paused = False
-        self.started = time.monotonic()
-        self.frozen = 0
+        self.clock = FrameClock(self)
+        self.focus_handler = None
         self.scene = scene
         self.points = None
-        self.focus_handler = None
-        self.connect("map", self.mapped)
-        self.connect("unmap", self.unmapped)
+        if mode != "tile":
+            self.connect("map", self.mapped)
+            self.connect("unmap", self.unmapped)
         self.connect("destroy", self.cleanup)
         self.connect("draw", self.draw_scene)
 
     def mapped(self, *_):
-        if self.mode != "tile":
-            window = self.get_toplevel()
-            self.focus_handler = window, window.connect("notify::is-active", self.schedule)
+        window = self.get_toplevel()
+        self.focus_handler = window, window.connect("notify::is-active", self.schedule)
         self.schedule()
 
     def unmapped(self, *_):
@@ -269,46 +327,22 @@ class Preview(Gtk.DrawingArea):
             window, handler = self.focus_handler
             window.disconnect(handler)
             self.focus_handler = None
-        self.cancel()
+        self.clock.stop()
 
     def cleanup(self, *_):
         self.unmapped()
         self.renderer = None
 
-    def cancel(self):
-        if self.timer:
-            GLib.source_remove(self.timer)
-            self.timer = None
-
     def schedule(self, *_):
-        self.cancel()
-        rate = scenes.motion(self.scene)
-        if self.paused or self.mode == "tile" or rate == "still" or not self.get_mapped():
+        if self.paused or self.error or not self.focus_handler or not self.get_toplevel().is_active():
+            self.clock.stop()
             return
-        if not self.get_toplevel().is_active():
-            return
-        if rate == "clock":
-            self.clock_tick()
-        else:
-            self.timer = GLib.timeout_add(round(1000 / self.fps), self.tick)
-
-    def clock_tick(self):
-        self.queue_draw()
-        self.timer = GLib.timeout_add(int(1000 * (60 - time.time() % 60)) + 1, self.clock_tick)
-        return False
-
-    def tick(self):
-        self.queue_draw()
-        return True
+        self.clock.start(scenes.motion(self.scene), self.fps)
 
     def elapsed(self):
-        return self.frozen if self.paused else time.monotonic() - self.started
+        return self.clock.elapsed()
 
     def toggle(self):
-        if self.paused:
-            self.started = time.monotonic() - self.frozen
-        else:
-            self.frozen = self.elapsed()
         self.paused = not self.paused
         self.schedule()
         self.queue_draw()
@@ -349,7 +383,7 @@ class Preview(Gtk.DrawingArea):
                 self.renderer.draw(ctx, self.elapsed())
         except (ValueError, OSError, cairo.Error) as exc:
             self.error = str(exc)
-            self.cancel()
+            self.clock.stop()
             self.set_tooltip_text(self.error)
         if self.error:
             ctx.set_source_rgb(0.12, 0.13, 0.16)

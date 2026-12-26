@@ -6,11 +6,14 @@
 #include <shellapi.h>
 #include <wtsapi32.h>
 
+void wake_player(int flags);
+enum { DISPLAY_CHANGED = 2, ACTIVITY_CHANGED = 4 };
+
 #define API __declspec(dllexport)
 #define TRAY_EVENT (WM_APP + 10)
 enum { OPEN = 1, PAUSE_ALL, RESUME_ALL, QUIT };
 static const WCHAR editor_tag[] = L"Atmos.Editor.Window";
-static volatile LONG command, paused, suspended;
+static volatile LONG command, paused, suspended, quitting;
 static PVOID volatile tray_window;
 static HPOWERNOTIFY display_notification;
 enum { LOCKED = 1, SCREEN_OFF = 2 };
@@ -38,6 +41,31 @@ static BOOL CALLBACK find_editor(HWND window, LPARAM param) {
 
 API void mark_editor(void) {
     EnumWindows(find_editor, 0);
+}
+
+/* Wine can leave QS_PAINT set with no retrievable WM_PAINT. In that case
+ * winit's MWMO_INPUTAVAILABLE wait wakes continuously. Run at the priority
+ * of an idle timer, after real input and paints, and wait for new input. */
+static UINT_PTR idle_timer;
+static void CALLBACK wait_for_input(HWND window, UINT msg, UINT_PTR id, DWORD time) {
+    MSG pending;
+    if (id != idle_timer) return;
+    /* Don't wake our own wait. Peek may dispatch a sent message that
+     * restores focus, so recheck the timer before waiting or rearming. */
+    KillTimer(NULL, id);
+    if (!PeekMessageW(&pending, NULL, 0, 0, PM_NOREMOVE) && id == idle_timer)
+        MsgWaitForMultipleObjects(0, NULL, FALSE, 1000, QS_ALLINPUT);
+    if (id == idle_timer)
+        idle_timer = SetTimer(NULL, 0, USER_TIMER_MINIMUM, wait_for_input);
+}
+
+API void editor_idle(int idle) {
+    if (!idle && idle_timer) {
+        KillTimer(NULL, idle_timer);
+        idle_timer = 0;
+    } else if (idle && !idle_timer && GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {
+        idle_timer = SetTimer(NULL, 0, USER_TIMER_MINIMUM, wait_for_input);
+    }
 }
 
 static HWND current_editor(void) {
@@ -71,6 +99,7 @@ static void action(int choice) {
         if (editor) PostMessageW(editor, WM_CLOSE, 0, 0);
     }
     InterlockedExchange(&command, choice);
+    wake_player(0);
 }
 
 static void menu(HWND owner) {
@@ -95,6 +124,7 @@ static void menu(HWND owner) {
 static LRESULT CALLBACK handle_tray(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     if (taskbar_created && msg == taskbar_created) {
         Shell_NotifyIconW(NIM_ADD, &icon);
+        wake_player(DISPLAY_CHANGED);
         return 0;
     }
     switch (msg) {
@@ -102,9 +132,13 @@ static LRESULT CALLBACK handle_tray(HWND window, UINT msg, WPARAM wp, LPARAM lp)
             if (lp == WM_LBUTTONUP || lp == NIN_SELECT || lp == NIN_KEYSELECT) action(OPEN);
             if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU) menu(window);
             return 0;
+        case WM_DISPLAYCHANGE:
+            wake_player(DISPLAY_CHANGED);
+            return 0;
         case WM_WTSSESSION_CHANGE:
             if (wp == WTS_SESSION_LOCK) InterlockedOr(&suspended, LOCKED);
             if (wp == WTS_SESSION_UNLOCK) InterlockedAnd(&suspended, ~LOCKED);
+            wake_player(ACTIVITY_CHANGED);
             return 0;
         case WM_POWERBROADCAST:
             if (wp == PBT_POWERSETTINGCHANGE && lp) {
@@ -117,6 +151,7 @@ static LRESULT CALLBACK handle_tray(HWND window, UINT msg, WPARAM wp, LPARAM lp)
                     else InterlockedAnd(&suspended, ~SCREEN_OFF);
                 }
             }
+            wake_player(ACTIVITY_CHANGED);
             return TRUE;
         case WM_CLOSE:
             EndMenu();
@@ -159,6 +194,7 @@ API int tray_main(const WCHAR *path) {
     display_notification = RegisterPowerSettingNotification(
         owner, &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
     InterlockedExchangePointer(&tray_window, owner);
+    if (quitting) PostMessageW(owner, WM_CLOSE, 0, 0);
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);
@@ -174,6 +210,7 @@ API int tray_command(int is_paused) {
 }
 
 API void tray_stop(void) {
+    InterlockedExchange(&quitting, 1);
     HWND owner = InterlockedCompareExchangePointer(&tray_window, NULL, NULL);
     if (owner) PostMessageW(owner, WM_CLOSE, 0, 0);
 }

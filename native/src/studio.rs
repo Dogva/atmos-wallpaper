@@ -3,6 +3,7 @@ use crate::{
     library::*,
     model::MODES,
     monitor::{target_status, PRIMARY},
+    pacing,
     player::*,
     renderer::Renderer,
     startup::Startup,
@@ -15,9 +16,10 @@ use eframe::{
 };
 use serde_json::{json, Value as V};
 use std::{
+    borrow::Cow,
     collections::HashMap,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const DEFAULT_SCENE: &str = "last-train";
@@ -287,9 +289,26 @@ fn choose() -> Option<PathBuf> {
         .add_filter("Wallpapers", &["glb", "png", "jpg", "jpeg", "webp", "json"])
         .pick_file()
 }
+
+// egui 0.31 subtracts a predicted frame from every delayed request. Our
+// deadlines already include render time. Compensate so capped previews don't
+// keep repainting the entire UI one refresh early, especially above 60 Hz.
+fn repaint_at(ctx: &e::Context, deadline: Instant) {
+    let predicted = ctx.input(|i| Duration::from_secs_f32(i.predicted_dt));
+    ctx.request_repaint_after(deadline.saturating_duration_since(Instant::now()) + predicted);
+}
+
+fn library_modified() -> Option<SystemTime> {
+    std::fs::metadata(home().join("scenes"))
+        .ok()?
+        .modified()
+        .ok()
+}
+
 struct Studio {
     logo: e::TextureHandle,
     items: Vec<(String, V)>,
+    library_modified: Option<SystemTime>,
     id: String,
     s: V,
     initial: V,
@@ -303,8 +322,8 @@ struct Studio {
     last: V,
     t: f64,
     playing: bool,
-    last_frame: Instant,
-    clock_due: Instant,
+    focused: bool,
+    schedule: Option<pacing::Schedule>,
     rate: f64,
     undo: Vec<V>,
     redo: Vec<V>,
@@ -336,6 +355,7 @@ impl Studio {
         let now = Instant::now();
         let mut app = Self {
             logo,
+            library_modified: library_modified(),
             items: list(),
             id: String::new(),
             s: V::Null,
@@ -350,8 +370,8 @@ impl Studio {
             last: V::Null,
             t: 0.,
             playing: true,
-            last_frame: now,
-            clock_due: now,
+            focused: false,
+            schedule: None,
             rate: 1.,
             undo: vec![],
             redo: vec![],
@@ -396,10 +416,12 @@ impl Studio {
             self.pending = Some(id.into());
             return;
         }
-        (self.id, self.s) = match read(id) {
-            Ok(scene) => (id.into(), scene),
-            Err(_) => (DEFAULT_SCENE.into(), START[DEFAULT_SCENE].clone()),
-        };
+        (self.id, self.s) = self
+            .items
+            .iter()
+            .find(|(k, _)| k == id)
+            .cloned()
+            .unwrap_or_else(|| (DEFAULT_SCENE.into(), START[DEFAULT_SCENE].clone()));
         self.initial = self.s.clone();
         self.idx = layers(&self.s).len().saturating_sub(1);
         self.undo.clear();
@@ -407,18 +429,30 @@ impl Studio {
         self.renderer = None;
         self.err.clear();
         self.last = V::Null;
+        self.schedule = None;
         self.t = 0.;
         self.solo = false;
         self.original = false;
         self.playing = true;
         self.section = 0;
-        self.prefs["selected"] = json!(self.id);
-        let _ = prefs(&self.prefs);
+        if self.prefs["selected"] != self.id {
+            self.prefs["selected"] = json!(self.id);
+            let _ = prefs(&self.prefs);
+        }
+    }
+    fn refresh_items(&mut self) {
+        self.library_modified = library_modified();
+        self.items = list();
+    }
+    fn favorite(&self, id: &str) -> bool {
+        self.prefs["favorites"]
+            .as_array()
+            .is_some_and(|favorites| favorites.iter().any(|item| item == id))
     }
     fn import(&mut self, path: &Path) {
         match library_import(path) {
             Ok(id) => {
-                self.items = list();
+                self.refresh_items();
                 self.search.clear();
                 self.favorite_only = false;
                 self.select(&id);
@@ -432,7 +466,7 @@ impl Studio {
             .then_some(self.id.as_str());
         self.id = save_live(&self.s, replace)?;
         self.initial = self.s.clone();
-        self.items = list();
+        self.refresh_items();
         self.prefs["selected"] = json!(self.id);
         prefs(&self.prefs)?;
         self.thumbs.remove(&self.id);
@@ -595,11 +629,8 @@ impl Studio {
                 for (id, s) in &self.items {
                     let name = s["name"].as_str().unwrap_or("Scene");
                     if START.get(id).is_some() == custom
-                        || !name.to_lowercase().contains(&query)
-                        || self.favorite_only
-                            && !self.prefs["favorites"]
-                                .as_array()
-                                .is_some_and(|v| v.contains(&json!(id)))
+                        || !query.is_empty() && !name.to_lowercase().contains(&query)
+                        || self.favorite_only && !self.favorite(id)
                     {
                         continue;
                     }
@@ -613,6 +644,9 @@ impl Studio {
                         vec2(ui.available_width(), thumb_w * 9. / 16. + 16.),
                         e::Sense::click(),
                     );
+                    if !ui.is_rect_visible(rect) {
+                        continue;
+                    }
                     let p = ui.painter().clone();
                     let active = self.id == *id;
                     if active || r.hovered() || r.has_focus() {
@@ -632,7 +666,7 @@ impl Studio {
                         rect.min + vec2(8., 8.),
                         vec2(thumb_w, thumb_w * 9. / 16.),
                     );
-                    if ui.is_rect_visible(rect) && !self.thumbs.contains_key(id) {
+                    if self.focused && !self.thumbs.contains_key(id) {
                         let texture = if active {
                             None
                         } else if let Some(key) = s["background"]["image"].as_str() {
@@ -913,7 +947,7 @@ impl Studio {
                     {
                         self.msg(e.to_string())
                     } else {
-                        self.items = list();
+                        self.refresh_items();
                         self.select(DEFAULT_SCENE);
                     }
                     ui.close_menu();
@@ -1181,47 +1215,84 @@ impl Studio {
             }
         }
     }
+    // Retain the rendered scene across animation frames. Only Solo needs a
+    // private copy to change layer visibility without touching the draft.
+    fn prepare_preview(&mut self) -> bool {
+        let mut view = Cow::Borrowed(if self.original && !self.initial.is_null() {
+            &self.initial
+        } else {
+            &self.s
+        });
+        if self.solo && self.edit && !self.original {
+            for (i, layer) in view.to_mut()["layers"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .enumerate()
+            {
+                layer["visible"] = json!(i == self.idx);
+            }
+        }
+        if self.last == *view {
+            return false;
+        }
+        if self.last["aspect"] != view["aspect"]
+            || world(&self.last).map(|l| &l["model"]) != world(&view).map(|l| &l["model"])
+        {
+            self.renderer = None;
+        }
+        // Keep the animation clock running while dragging a tuning control.
+        if !self
+            .schedule
+            .as_ref()
+            .is_some_and(|s| s.moving && moving(&view))
+        {
+            self.schedule = None;
+        }
+        self.last = view.into_owned();
+        self.err.clear();
+        true
+    }
     fn draw_preview(
         &mut self,
         frame: &mut eframe::Frame,
         ctx: &e::Context,
-        to_show: &V,
+        changed: bool,
     ) -> Result<e::TextureId> {
+        if !self.focused && !changed {
+            if let (Some(schedule), Some((id, _))) = (&mut self.schedule, self.texture) {
+                schedule.update(Instant::now(), 0);
+                return Ok(id);
+            }
+        }
+        let to_show = &self.last;
         let aspect = n(to_show, "aspect", 16. / 9.);
         let w = (1152f32.min(800. * aspect)).round() as i32;
         let h = (w as f32 / aspect).round() as i32;
-        let changed = self.last != *to_show;
-        let rebuild = self.renderer.is_none()
-            || self.last["aspect"] != to_show["aspect"]
-            || world(&self.last).map(|l| &l["model"]) != world(to_show).map(|l| &l["model"]);
+        let rebuild = self.renderer.is_none();
         if rebuild {
-            self.renderer = None;
             self.renderer = Some(Renderer::new(to_show, w, h)?);
         }
         let r = self.renderer.as_mut().unwrap();
         let now = Instant::now();
-        let elapsed = (now - self.last_frame).as_secs_f64();
-        let fps = frame_limit(&self.prefs, self.status["on_battery"] == true) as f64;
-        let playing = self.playing && (ctx.input(|i| i.focused) || !on(&self.prefs, "low_impact"));
-        let running = playing && moving(to_show);
-        let clock_only = playing && !running && clock_visible(to_show);
-        let tick = clock_only && now >= self.clock_due;
-        if clock_only {
-            if tick || changed || rebuild {
-                self.clock_due = now + until_next_minute();
-            }
-            ctx.request_repaint_after(self.clock_due.saturating_duration_since(now));
+        let fps = frame_limit(&self.prefs, self.status["on_battery"] == true);
+        let reset = rebuild || self.schedule.is_none();
+        if reset {
+            self.schedule = Some(pacing::Schedule::new(to_show, now, self.t, fps));
         }
-        if changed
-            || tick
-            || rebuild
-            || self.texture.is_none()
-            || running && elapsed >= 1. / fps - 0.002
-        {
-            if running && !rebuild {
-                self.t += elapsed.min(0.2) * self.rate;
+        let schedule = self.schedule.as_mut().unwrap();
+        let active = self.focused && self.playing;
+        let previous = schedule.time;
+        let tick = schedule.update(now, if active { fps } else { 0 });
+        if active {
+            if let Some(deadline) = schedule.due {
+                repaint_at(ctx, deadline);
             }
-            self.last_frame = now;
+        }
+        if changed || tick || reset || self.texture.is_none() {
+            // The scheduler measures active wall time. Preview speed and
+            // scrubbing only affect the simulation clock.
+            self.t += (schedule.time - previous).min(0.2) * self.rate;
             let output = r.frame(to_show, self.t)?;
             if self.texture.is_none() {
                 unsafe {
@@ -1269,13 +1340,6 @@ impl Studio {
                 );
                 unsafe { gl::BindFramebuffer(gl::FRAMEBUFFER, 0) }
             }
-            self.last = to_show.clone();
-        }
-        if running {
-            // Schedule after updating last_frame, avoiding an extra UI redraw
-            // immediately after each new animation frame.
-            let next = self.last_frame + Duration::from_secs_f64(1. / fps);
-            ctx.request_repaint_after(next.saturating_duration_since(Instant::now()));
         }
         Ok(self.texture.unwrap().0)
     }
@@ -1326,25 +1390,25 @@ impl Studio {
                             self.restore(false)
                         }
                     } else {
-                        let mut likes = self.prefs["favorites"]
-                            .as_array()
-                            .cloned()
-                            .unwrap_or_default();
-                        let id = json!(self.id);
+                        let favorite = self.favorite(&self.id);
                         if ui
-                            .button(if likes.contains(&id) {
+                            .button(if favorite {
                                 Text::new("★ Favorite").color(SUN)
                             } else {
                                 Text::new("☆ Favorite")
                             })
                             .clicked()
                         {
-                            if likes.contains(&id) {
-                                likes.retain(|v| v != &id)
+                            let mut likes = self.prefs["favorites"]
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default();
+                            if favorite {
+                                likes.retain(|v| *v != self.id)
                             } else {
-                                likes.push(id)
+                                likes.push(json!(self.id))
                             }
-                            self.prefs["favorites"] = json!(likes);
+                            self.prefs["favorites"] = V::Array(likes);
                             let _ = prefs(&self.prefs);
                         }
                     }
@@ -1352,27 +1416,8 @@ impl Studio {
             });
             ui.add_space(9.);
         }
-        let mut view = if self.original && !self.initial.is_null() {
-            self.initial.clone()
-        } else {
-            self.s.clone()
-        };
-        if self.solo && self.edit && !self.original {
-            for (i, l) in view["layers"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .enumerate()
-            {
-                l["visible"] = json!(i == self.idx)
-            }
-        }
-        let ar = n(&view, "aspect", 16. / 9.);
-        let show_wind = !self.full
-            && moving(&view)
-            && (view["weather"].is_object()
-                || world(&view).is_some()
-                || layers(&view).iter().any(|l| l["type"] == "landscape"));
+        let changed = self.prepare_preview();
+        let ar = n(&self.last, "aspect", 16. / 9.);
         let reserve = if self.full { 48. } else { 128. };
         let width = ui
             .available_width()
@@ -1383,11 +1428,8 @@ impl Studio {
         );
         let rect = e::Rect::from_center_size(rect.center(), vec2(width, width / ar));
         let p = ui.painter().clone();
-        if view != self.last {
-            self.err.clear()
-        }
         if self.err.is_empty() {
-            match self.draw_preview(frame, ui.ctx(), &view) {
+            match self.draw_preview(frame, ui.ctx(), changed) {
                 Ok(id) => {
                     p.image(
                         id,
@@ -1398,7 +1440,6 @@ impl Studio {
                 }
                 Err(e) => {
                     self.err = format!("{e:#}");
-                    self.last = view.clone();
                     unsafe { gl::BindFramebuffer(gl::FRAMEBUFFER, 0) }
                 }
             }
@@ -1464,11 +1505,13 @@ impl Studio {
                 .clicked()
             {
                 self.playing = !self.playing;
-                self.last_frame = Instant::now()
+                ui.ctx().request_repaint();
             }
             if ui.button("↺").on_hover_text("Restart simulation").clicked() {
                 self.t = 0.;
-                self.last = V::Null;
+                self.schedule = None;
+                self.err.clear();
+                ui.ctx().request_repaint();
             }
             ui.label(
                 Text::new(format!("{:02}:{:04.1}", self.t as u64 / 60, self.t % 60.))
@@ -1514,7 +1557,9 @@ impl Studio {
                 {
                     self.playing = false;
                     self.t = time;
-                    self.last = V::Null;
+                    self.schedule = None;
+                    self.err.clear();
+                    ui.ctx().request_repaint();
                 }
             } else {
                 ui.add_space(12.);
@@ -1543,7 +1588,7 @@ impl Studio {
                         .save_file()
                     {
                         match crate::commands::render(
-                            &view,
+                            &self.last,
                             (2560. * ar).min(2560.).round() as _,
                             (2560. / ar).min(2560.).round() as _,
                             self.t,
@@ -1560,10 +1605,15 @@ impl Studio {
                     self.edit = true
                 }
             });
-            if show_wind && ui.available_height() >= 78. {
+            if ui.available_height() >= 78.
+                && self.schedule.as_ref().is_some_and(|s| s.moving)
+                && (self.last["weather"].is_object()
+                    || world(&self.last).is_some()
+                    || layers(&self.last).iter().any(|l| l["type"] == "landscape"))
+            {
                 ui.add_space((ui.available_height() - 84.).max(0.));
                 ui.separator();
-                wind_trace(ui, &view, self.t);
+                wind_trace(ui, &self.last, self.t);
             }
         }
     }
@@ -1633,6 +1683,7 @@ impl Studio {
                 .clicked()
             {
                 self.updates.start(false);
+                ui.ctx().request_repaint();
             }
             ui.hyperlink_to("Release notes", RELEASES);
         });
@@ -1656,6 +1707,7 @@ impl Studio {
                 .clicked()
             {
                 self.updates.start(true);
+                ui.ctx().request_repaint();
             }
         }
         if !self.updates.message.is_empty() {
@@ -1713,7 +1765,11 @@ impl Studio {
         caption(ui, "Playback");
         toggle(ui, &mut self.prefs, "low_impact", "Low impact");
         if on(&self.prefs, "low_impact") {
-            ui.label(Text::new("Up to 15 FPS, or 10 on battery. Animated wallpapers use up to 1080p and the preview rests when you switch apps.").color(MUTED).size(12.));
+            ui.label(
+                Text::new("Up to 15 FPS, or 10 on battery. Animated wallpapers use up to 1080p.")
+                    .color(MUTED)
+                    .size(12.),
+            );
         }
         ui.horizontal(|ui| {
             ui.label("Frame limit");
@@ -1733,7 +1789,15 @@ impl Studio {
             ui,
             &mut self.prefs,
             "auto_pause",
-            "Pause when a display is covered",
+            "Save power behind other apps",
+        );
+        if on(&self.prefs, "auto_pause") {
+            ui.label(Text::new("Partly covered wallpapers run at up to 10 FPS. Fully covered wallpapers pause.").size(12.).color(MUTED));
+        }
+        ui.label(
+            Text::new("Studio previews pause when you switch apps.")
+                .size(12.)
+                .color(MUTED),
         );
         self.display_settings(ui);
         if self.prefs != old {
@@ -1883,31 +1947,59 @@ impl eframe::App for Studio {
             ctx.send_viewport_cmd(e::ViewportCommand::CancelClose);
             self.closing = true
         }
-        if ctx.input(|i| i.viewport().minimized == Some(true)) {
-            self.renderer = None;
-            ctx.request_repaint_after(Duration::from_millis(500));
-            return;
+        let (focused, minimized) = ctx.input(|i| (i.focused, i.viewport().minimized == Some(true)));
+        let active = focused && !minimized;
+        let activated = !self.focused && active;
+        let first_frame = ctx.cumulative_pass_nr() == 0;
+        if first_frame || activated {
+            // The tray and installer must also find a window opened in the background.
+            unsafe { mark_editor() };
         }
-        if self.next_status <= Instant::now() {
-            if self.updates.poll(
+        if first_frame || active != self.focused {
+            self.focused = active;
+            unsafe { editor_idle((!active) as _) };
+        }
+        let refresh = active && (activated || self.next_status <= Instant::now());
+        if (refresh || self.updates.busy())
+            && self.updates.poll(
                 &mut self.prefs,
                 self.s == self.initial && self.code.is_none() && !self.closing,
-            ) {
-                self.allow_close = true;
-                ctx.send_viewport_cmd(e::ViewportCommand::Close);
-                return;
-            }
-            unsafe { mark_editor() };
+            )
+        {
+            self.allow_close = true;
+            ctx.send_viewport_cmd(e::ViewportCommand::Close);
+            return;
+        }
+        // Keep an update already in progress responsive even when minimized.
+        if self.updates.busy() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+        if minimized {
+            self.renderer = None;
+            return;
+        }
+        if refresh {
             self.next_status = Instant::now() + Duration::from_secs(3);
+            let returning = activated && !self.status.is_null();
             if let Ok(v) = control("status", "", None) {
                 self.status = v
             }
-            if self.s == self.initial && ctx.input(|i| i.focused) {
-                let items = list();
-                if items != self.items {
-                    self.items = items;
-                    let id = self.id.clone();
-                    self.select(&id);
+            if self.s == self.initial {
+                // Atmos saves via atomic replacement. A directory timestamp
+                // avoids re-reading every scene (and legacy GLB) each poll.
+                // Refresh on focus too, to include external in-place edits.
+                let modified = library_modified();
+                if returning || modified != self.library_modified {
+                    self.library_modified = modified;
+                    self.items = list();
+                    if !self
+                        .items
+                        .iter()
+                        .any(|(id, s)| *id == self.id && *s == self.s)
+                    {
+                        let id = self.id.clone();
+                        self.select(&id);
+                    }
                 }
             }
         }
@@ -1927,8 +2019,9 @@ impl eframe::App for Studio {
                 self.msg(format!("{e:#}"))
             }
         }
-        let old = self.s.clone();
-        let initial = self.initial.clone();
+        // Browsing a saved wallpaper needs no per-frame undo copies. Its
+        // existing baseline is the undo entry if the first edit occurs.
+        let draft = (self.s != self.initial).then(|| (self.s.clone(), self.initial.clone()));
         let old_id = self.id.clone();
         let undo_len = self.undo.len();
         let redo_len = self.redo.len();
@@ -2030,14 +2123,15 @@ impl eframe::App for Studio {
             .show(ctx, |ui| self.canvas(ui, frame));
         self.dialogs(ctx);
 
-        if self.s != old
-            && self.initial == initial
-            && old_id == self.id
-            && self.undo.len() == undo_len
-            && self.redo.len() == redo_len
+        let edited = match &draft {
+            Some((old, initial)) => self.s != *old && self.initial == *initial,
+            None => self.s != self.initial,
+        };
+        if edited && old_id == self.id && self.undo.len() == undo_len && self.redo.len() == redo_len
         {
             if !self.group {
-                self.undo.push(old);
+                self.undo
+                    .push(draft.map_or_else(|| self.initial.clone(), |(old, _)| old));
                 if self.undo.len() > 80 {
                     self.undo.remove(0);
                 }
@@ -2049,9 +2143,17 @@ impl eframe::App for Studio {
         if !ctx.input(|i| i.pointer.primary_down()) {
             self.group = false
         }
-        ctx.request_repaint_after(Duration::from_secs(2));
+        if self.focused {
+            let deadline = if self.until > Instant::now() {
+                self.next_status.min(self.until)
+            } else {
+                self.next_status
+            };
+            repaint_at(ctx, deadline);
+        }
     }
     fn on_exit(&mut self, _: Option<&glow::Context>) {
+        unsafe { editor_idle(0) };
         self.renderer = None;
     }
 }

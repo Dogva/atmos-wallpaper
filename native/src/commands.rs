@@ -140,19 +140,25 @@ pub fn cli(a: &[String]) -> Result<()> {
                 std::fs::write(path, render(&s, w, h, t, flag("--grid"))?)?;
                 json!({"file":path})
             } else {
+                let fps = opt("--fps").unwrap_or("60").parse::<u32>()?;
+                ensure!(
+                    (1..=60).contains(&fps),
+                    "Choose a rate between 1 and 60 fps"
+                );
                 let frames = opt("--frames")
                     .unwrap_or("120")
                     .parse::<usize>()?
                     .clamp(1, 3600);
                 let mut r = Renderer::new(&s, w, h)?;
+                let readback = flag("--readback");
                 for i in 0..8 {
-                    r.frame(&s, t + i as f64 / 24.)?;
+                    r.frame(&s, t + i as f64 / fps as f64)?;
                 }
                 unsafe { gl::Finish() }
                 let now = Instant::now();
                 for i in 8..frames + 8 {
-                    let out = r.frame(&s, t + i as f64 / 24.)?;
-                    if flag("--readback") {
+                    let out = r.frame(&s, t + i as f64 / fps as f64)?;
+                    if readback {
                         std::hint::black_box(out.read());
                     }
                 }
@@ -160,7 +166,11 @@ pub fn cli(a: &[String]) -> Result<()> {
                     gl::Finish();
                     ensure!(gl::GetError() == 0, "GL error during benchmark")
                 }
-                json!({"frames":frames,"ms_per_frame":now.elapsed().as_secs_f64()*1000./frames as f64,"readback":flag("--readback")})
+                json!({
+                    "frames":frames, "simulation_fps":fps, "budget_ms":1000. / fps as f64,
+                    "ms_per_frame":now.elapsed().as_secs_f64()*1000./frames as f64,
+                    "readback":readback
+                })
             }
         }
         "mcp" => return mcp(),
